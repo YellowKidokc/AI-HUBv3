@@ -1,7 +1,7 @@
 ; ============================================================
 ; Module: Config Sync — import from D:\AI-HUB-SYNC on startup,
 ;         export on close + every 30 minutes
-; Also syncs clipboard data from clipsync-bridge/data/
+; Also syncs clipboard data from the local FastAPI Data folder.
 ; ============================================================
 
 global SYNC_DIR := DirExist("D:\") ? "D:\AI-HUB-SYNC" : "C:\AI-HUB-SYNC"
@@ -10,9 +10,9 @@ global SYNC_DIR := DirExist("D:\") ? "D:\AI-HUB-SYNC" : "C:\AI-HUB-SYNC"
 global SYNC_FILES := ["hotkeys.ini", "hotstrings.sav", "settings.ini", "prompts.json",
                       "storage.json", "sysprompts.json", "research_links.json"]
 
-; Clipboard data files (in clipsync-bridge/data/)
-global SYNC_CLIP_FILES := ["clips.json", "bookmarks.json", "prompts.json"]
-global CLIP_DATA_DIR := A_ScriptDir "\..\clipsync-bridge\data"
+; Clipboard data files used by sync_server.py.
+global SYNC_CLIP_FILES := ["clipboard.db", "window_state.json"]
+global CLIP_DATA_DIR := A_ScriptDir "\Data"
 
 ; Import: if sync copy is newer than local, overwrite local
 Sync_Import() {

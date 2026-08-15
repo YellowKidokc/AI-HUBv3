@@ -16,7 +16,7 @@ if IsSet(HUB_CORE_LOADED) {
 ; ---- State ----
 global gResearchLinks := []
 global RESEARCH_FILE := A_ScriptDir "\config\research_links.json"
-global BRIDGE_BOOKMARKS_FILE := A_ScriptDir "\clipsync-bridge\data\bookmarks.json"
+global BRIDGE_BOOKMARKS_FILE := A_ScriptDir "\Data\bookmarks.json"
 global gEditingLinkIndex := 0
 global gLinkTabContexts := Map()
 global gResearchLinksLastStamp := ""
@@ -396,6 +396,9 @@ PersistResearchLinks() {
         bridgeJson .= "}" (i < gResearchLinks.Length ? "," : "")
     }
     bridgeJson .= "`n]"
+    bridgeDir := A_ScriptDir "\Data"
+    if bridgeDir != "" && !DirExist(bridgeDir)
+        DirCreate(bridgeDir)
     try FileDelete(BRIDGE_BOOKMARKS_FILE)
     FileAppend(bridgeJson, BRIDGE_BOOKMARKS_FILE, "UTF-8")
 }

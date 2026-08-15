@@ -18,6 +18,10 @@ clipboard/config/clipboard_settings.ini
 # Sync server runtime data (SQLite DB, window state)
 Data/
 
+# Runtime logs and slot cache
+logs/
+slot_cache/
+
 # Build artifacts
 dist/
 

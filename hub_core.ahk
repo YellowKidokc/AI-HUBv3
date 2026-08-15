@@ -1,11 +1,11 @@
-#Requires AutoHotkey v2.0+
+﻿#Requires AutoHotkey v2.0+
 #SingleInstance Force
 #Warn LocalSameAsGlobal, Off
 #Warn VarUnset, Off
 #Include %A_ScriptDir%\WinCardinalMover.ahk
 
 ; ============================================================
-; AI-HUB v2 — Dark Mode Hotkeys, Hotstrings & AI Assistant
+; AI-HUB v2 â€” Dark Mode Hotkeys, Hotstrings & AI Assistant
 ; ============================================================
 ; Features: Hotkeys, Hotstrings, AI Chat (Claude + OpenAI), Custom Prompts
 ; Global Hotkeys:
@@ -18,6 +18,7 @@
 ;   Ctrl+Alt+Y    = Toggle Remember Position
 ;   Ctrl+Shift+Q  = Save selection as Markdown (Downloads)
 ;   Ctrl+Shift+W  = Save selection as Markdown (Save As)
+;   Ctrl+Shift+Alt+P = Launch Startup Launcher
 ; ============================================================
 
 ; ---------- HUB LOADED FLAG (modules check this) ----------
@@ -58,9 +59,21 @@ global gPopupMode := false        ; toggle for popup display
 global gRememberPos := false      ; remember window position toggle
 global gSavedX := ""              ; saved window X position
 global gSavedY := ""              ; saved window Y position
+global gSavedW := ""              ; saved window width
+global gSavedH := ""              ; saved window height
 global gAlwaysOnTop := false      ; always-on-top toggle
 global gSaveMarkdownAutoEnabled := true   ; Ctrl+Shift+Q toggle
 global gSaveMarkdownAsEnabled := true     ; Ctrl+Shift+W toggle
+
+; ---------- FRONT DOOR HOTKEY ----------
+^+!p::
+{
+    batPath := "D:\DONT TOUCH BOOT UP\Codex-Powershell_GUI\START_STARTUP_LAUNCHER.bat"
+    if FileExist(batPath)
+        Run(batPath,, "Hide")
+    else
+        MsgBox("Startup Launcher not found at:`n" batPath, "Error", 16)
+}
 
 ; ---------- TAB REGISTRY (modular tabs) ----------
 ; Tabs register themselves via RegisterTab(). The GUI builds tab order dynamically.
@@ -114,6 +127,20 @@ Hub_Boot() {
     ; Let external modules register tabs/hotkeys/etc.
     ; (modules are #included by the entry script BEFORE Hub_Boot is called)
 
+    ; Start clipboard sync bridge (auto-saves clipboard to local server)
+    bridgePath := A_ScriptDir "\clipsync-bridge\clipsync_bridge.ahk"
+    if FileExist(bridgePath) {
+        DetectHiddenWindows(true)
+        if !WinExist("clipsync_bridge.ahk ahk_class AutoHotkey")
+            try Run(bridgePath)
+        DetectHiddenWindows(false)
+    }
+
+    ; Start FIS (File Intelligence System) â€” always-on file watcher + crawler
+    fisBat := A_ScriptDir "\..\START_FIS.bat"
+    if FileExist(fisBat)
+        try Run(fisBat, "", "Hide")
+
     ; Build and show GUI
     CreateMainGUI()
     ApplyLoadedUtilitySettings()
@@ -143,6 +170,7 @@ EnsureConfig() {
         defaultCfg .= "provider=OpenAI`n"
         defaultCfg .= "apiKey=`n"
         defaultCfg .= "openaiKey=`n"
+        defaultCfg .= "claudeKey=`n"
         defaultCfg .= "claudeEndpoint=https://api.anthropic.com/v1/messages`n"
         defaultCfg .= "openaiEndpoint=https://api.openai.com/v1/chat/completions`n"
         defaultCfg .= "claudeModel=claude-sonnet-4-20250514`n"
@@ -162,7 +190,7 @@ CreateMainGUI() {
     global gShell, gTabRegistry, gTabIndex
 
     ; Create main window with dark background
-    gShell.gui := Gui("+Resize", "AI-HUB v2 — Hotkeys, Hotstrings & AI")
+    gShell.gui := Gui("+Resize", "AI-HUB v2 â€” Hotkeys, Hotstrings & AI")
     gShell.gui.SetFont("s10", "Segoe UI")
     gShell.gui.BackColor := DARK_BG
 
@@ -184,7 +212,7 @@ CreateMainGUI() {
         gTabIndex[t.name] := i
     }
 
-    ; Build tabs dynamically — NO bold on tab headers (7 tabs overflow with bold)
+    ; Build tabs dynamically â€” NO bold on tab headers (7 tabs overflow with bold)
     gShell.gui.SetFont("s10 cWhite", "Segoe UI")
     gShell.tabs := gShell.gui.Add("Tab3", "xm ym w1120 h760", tabNames)
     ApplyDarkTheme(gShell.tabs)
@@ -300,9 +328,11 @@ SetupTray() {
     A_TrayMenu.Add("Show GUI", (*) => ShowGui())
     A_TrayMenu.Add("Hide GUI", (*) => HideGui())
     A_TrayMenu.Add()
-    A_TrayMenu.Add("Clipboard", (*) => LaunchHtmlPanel("http://localhost:3456/clipboard", "POF-Clipboard"))
-    A_TrayMenu.Add("Prompts", (*) => LaunchHtmlPanel("http://localhost:3456/prompts", "POF-Prompts"))
-    A_TrayMenu.Add("Links", (*) => LaunchHtmlPanel("http://localhost:3456/links", "POF-Links"))
+    A_TrayMenu.Add("Quick Actions", (*) => ShowQuickActionPopup())
+    A_TrayMenu.Add("Clipboard", (*) => LaunchHtmlPanel("http://127.0.0.1:3456/clipboard3", "POF-Clipboard"))
+    A_TrayMenu.Add("Prompts", (*) => LaunchHtmlPanel("http://127.0.0.1:3456/prompts", "POF-Prompts"))
+    A_TrayMenu.Add("Links", (*) => LaunchHtmlPanel("http://127.0.0.1:3456/links", "POF-Links"))
+    A_TrayMenu.Add("Popup Hub", (*) => Run('"D:\DONT TOUCH BOOT UP\PopupHub\START_POPUP_HUB.bat"'))
     A_TrayMenu.Add("Show BetterTTS", (*) => TTS_TrayShow())
     A_TrayMenu.Add()
     A_TrayMenu.Add("Always On Top", TrayToggleAOT)
@@ -333,13 +363,23 @@ TTS_TrayShow(*) {
 }
 
 SaveGuiPos() {
-    global gShell, gSavedX, gSavedY
-    if WinExist("ahk_id " gShell.gui.Hwnd) {
-        WinGetPos(&x, &y, , , "ahk_id " gShell.gui.Hwnd)
-        ; Skip minimized coordinates (-32000) — Windows parks minimized windows there
-        if (x > -10000 && y > -10000) {
+    global gShell, gSavedX, gSavedY, gSavedW, gSavedH
+    if !IsObject(gShell)
+        return
+    try {
+        if !gShell.HasOwnProp("gui")
+            return
+        hwnd := gShell.gui.Hwnd
+    } catch
+        return
+    if WinExist("ahk_id " hwnd) {
+        WinGetPos(&x, &y, &w, &h, "ahk_id " hwnd)
+        ; Skip minimized coordinates (-32000) â€” Windows parks minimized windows there
+        if (x > -10000 && y > -10000 && w > 0 && h > 0) {
             gSavedX := x
             gSavedY := y
+            gSavedW := w
+            gSavedH := h
         }
     }
 }
@@ -352,27 +392,107 @@ SaveGuiPosIfRemember() {
     }
 }
 
+IsManagedHtmlPanel(hwnd := 0) {
+    if !hwnd
+        hwnd := WinGetID("A")
+    if !hwnd
+        return false
+    try title := WinGetTitle("ahk_id " hwnd)
+    catch
+        return false
+    try exe := WinGetProcessName("ahk_id " hwnd)
+    catch
+        return false
+    if !(exe = "msedge.exe" || exe = "chrome.exe")
+        return false
+    for , needle in ["POF 2828", "Task Calendar", "Deepcrawl", "n8n", "Search"] {
+        if InStr(title, needle)
+            return true
+    }
+    return false
+}
+
+SaveActiveHtmlPanelState() {
+    hwnd := WinGetID("A")
+    if !hwnd
+        return false
+    if !IsManagedHtmlPanel(hwnd)
+        return false
+
+    WinGetPos(&x, &y, &w, &h, "ahk_id " hwnd)
+    if (x <= -10000 || y <= -10000 || w <= 0 || h <= 0)
+        return false
+
+    title := ""
+    try title := WinGetTitle("ahk_id " hwnd)
+    exStyle := 0
+    try exStyle := WinGetExStyle("ahk_id " hwnd)
+    pinned := (exStyle & 0x8) ? "true" : "false"
+
+    stateFile := A_ScriptDir "\Data\window_state.json"
+    SplitPath(stateFile, , &stateDir)
+    if !DirExist(stateDir)
+        DirCreate(stateDir)
+
+    json := "{`n"
+    json .= '  "position": {' "`n"
+    json .= '    "title": ' Dq(title) "," "`n"
+    json .= '    "x": ' x "," "`n"
+    json .= '    "y": ' y "," "`n"
+    json .= '    "w": ' w "," "`n"
+    json .= '    "h": ' h "`n"
+    json .= '  },' "`n"
+    json .= '  "pin": {' "`n"
+    json .= '    "title": ' Dq(title) "," "`n"
+    json .= '    "pinned": ' pinned "`n"
+    json .= '  }' "`n"
+    json .= "}`n"
+    FileDelete(stateFile)
+    FileAppend(json, stateFile, "UTF-8")
+    return true
+}
+
 ShowGui() {
-    global gShell, gRememberPos, gSavedX, gSavedY
-    if gRememberPos && gSavedX != "" && gSavedY != "" && gSavedX > -10000 && gSavedY > -10000
-        gShell.gui.Show("x" gSavedX " y" gSavedY)
+    global gShell, gRememberPos, gSavedX, gSavedY, gSavedW, gSavedH
+    if !IsObject(gShell)
+        return
+    try {
+        if !gShell.HasOwnProp("gui")
+            return
+        guiObj := gShell.gui
+    } catch
+        return
+    if gRememberPos && (gSavedX != "" || gSavedY != "" || gSavedW != "" || gSavedH != "")
+        guiObj.Show(FormatSavedGuiPlacement())
     else
-        gShell.gui.Show()
+        guiObj.Show()
 }
 
 HideGui() {
+    global gShell
     SaveGuiPosIfRemember()
-    gShell.gui.Hide()
+    try {
+        if gShell.HasOwnProp("gui")
+            gShell.gui.Hide()
+    }
 }
 
 ToggleGui() {
     global gShell
+    if !IsObject(gShell)
+        return
+    try {
+        if !gShell.HasOwnProp("gui")
+            return
+        hwnd := gShell.gui.Hwnd
+    } catch
+        return
     ; Must detect hidden windows or toggle fails after HideGui()
     DetectHiddenWindows(true)
-    if WinExist("ahk_id " gShell.gui.Hwnd) {
-        if !DllCall("IsWindowVisible", "Ptr", gShell.gui.Hwnd)
+    if WinExist("ahk_id " hwnd) {
+        if !DllCall("IsWindowVisible", "Ptr", hwnd)
             ShowGui()
-        else if WinActive("ahk_id " gShell.gui.Hwnd)
+        else if WinActive("ahk_id " hwnd)
             HideGui()
         else
             ShowGui()
@@ -383,7 +503,7 @@ ToggleGui() {
 ToggleAlwaysOnTop() {
     global gShell, gAlwaysOnTop
     gAlwaysOnTop := !gAlwaysOnTop
-    WinSetAlwaysOnTop(gAlwaysOnTop ? 1 : 0, "ahk_id " gShell.gui.Hwnd)
+    try WinSetAlwaysOnTop(gAlwaysOnTop ? 1 : 0, "ahk_id " gShell.gui.Hwnd)
     ; Sync Utilities tab checkbox if it exists
     try {
         gShell.chkAlwaysOnTop.Value := gAlwaysOnTop ? 1 : 0
@@ -408,8 +528,10 @@ ToggleRememberPos() {
         SaveGuiPos()
     ; Sync Utilities tab checkbox if it exists
     try {
-        gShell.chkRememberPos.Value := gRememberPos ? 1 : 0
-        gShell.chkRememberPos.Text := gRememberPos ? "ON" : "OFF"
+        if gShell.HasOwnProp("chkRememberPos") {
+            gShell.chkRememberPos.Value := gRememberPos ? 1 : 0
+            gShell.chkRememberPos.Text := gRememberPos ? "ON" : "OFF"
+        }
     }
     ToolTip(gRememberPos ? "Remember position ON" : "Remember position OFF")
     SetTimer(() => ToolTip(), -1500)
@@ -420,7 +542,7 @@ ToggleRememberPos() {
 SaveUtilityState() {
     global CONFIG_FILE, gAlwaysOnTop, gRememberPos
     global gSaveMarkdownAutoEnabled, gSaveMarkdownAsEnabled
-    global gSavedX, gSavedY
+    global gSavedX, gSavedY, gSavedW, gSavedH
     try {
         IniWrite(gAlwaysOnTop ? "1" : "0", CONFIG_FILE, "Utilities", "alwaysOnTop")
         IniWrite(gRememberPos ? "1" : "0", CONFIG_FILE, "Utilities", "rememberPos")
@@ -428,6 +550,8 @@ SaveUtilityState() {
         IniWrite(gSaveMarkdownAsEnabled ? "1" : "0", CONFIG_FILE, "Utilities", "saveMdAs")
         IniWrite(gSavedX, CONFIG_FILE, "Utilities", "savedX")
         IniWrite(gSavedY, CONFIG_FILE, "Utilities", "savedY")
+        IniWrite(gSavedW, CONFIG_FILE, "Utilities", "savedW")
+        IniWrite(gSavedH, CONFIG_FILE, "Utilities", "savedH")
     }
 }
 
@@ -438,6 +562,16 @@ ApplyLoadedUtilitySettings() {
         if gAlwaysOnTop
             WinSetAlwaysOnTop(1, "ahk_id " gShell.gui.Hwnd)
     }
+}
+
+FormatSavedGuiPlacement() {
+    global gSavedX, gSavedY, gSavedW, gSavedH
+    opts := ""
+    if (gSavedX != "" && gSavedY != "" && gSavedX > -10000 && gSavedY > -10000)
+        opts .= "x" gSavedX " y" gSavedY " "
+    if (gSavedW != "" && gSavedH != "" && gSavedW > 0 && gSavedH > 0)
+        opts .= "w" gSavedW " h" gSavedH
+    return Trim(opts)
 }
 
 GetSelectedTextSelectAll() {
@@ -816,7 +950,7 @@ BuildPromptsTab() {
     gShell.promptNameEdit := gShell.gui.Add("Edit", "x+10 w150 Lowercase", "")
     ApplyDarkTheme(gShell.promptNameEdit)
     ApplyInputTheme(gShell.promptNameEdit)
-    gShell.gui.Add("Text", "x+10 c888888", "(name + /slash trigger, e.g. fix → /fix)")
+    gShell.gui.Add("Text", "x+10 c888888", "(name + /slash trigger, e.g. fix â†’ /fix)")
     ; Hidden shortcut edit kept in sync with name for backward compat
     gShell.promptShortcutEdit := gShell.gui.Add("Edit", "x+0 w0 h0 Hidden", "")
 
@@ -1111,7 +1245,7 @@ RegisterPromptShortcuts() {
     }
 }
 
-; Handler for /slash shortcuts — pastes the prompt template at cursor
+; Handler for /slash shortcuts â€” pastes the prompt template at cursor
 RunPromptShortcut(index, *) {
     global gPrompts
 
@@ -1248,7 +1382,7 @@ ClearChat(*) {
 }
 
 ; ============================================================
-; CHAT EXPORT — Save conversation as Markdown
+; CHAT EXPORT â€” Save conversation as Markdown
 ; ============================================================
 ExportChatMarkdown(*) {
     global gShell, gChatHistory
@@ -1280,8 +1414,8 @@ ExportChatMarkdown(*) {
     FileAppend(md, path, "UTF-8")
 
     ; Also try to save to Obsidian vault if it exists
-    vaultPath := "O:\_Theophysics_v3\04_THEOPYHISCS\AI_CHAT_LOGS"
-    if DirExist("O:\_Theophysics_v3\04_THEOPYHISCS") {
+    vaultPath := "O:\_Theophysics_v3\04_THEOPHYSICS\AI_CHAT_LOGS"
+    if DirExist("O:\_Theophysics_v3\04_THEOPHYSICS") {
         if !DirExist(vaultPath)
             DirCreate(vaultPath)
         vaultFile := vaultPath "\" name
@@ -1342,7 +1476,7 @@ SaveLastUserMsgAsPrompt(*) {
 }
 
 ; ============================================================
-; SEND PROMPT TO CHAT — Load prompt template into chat input
+; SEND PROMPT TO CHAT â€” Load prompt template into chat input
 ; ============================================================
 SendPromptToChat(*) {
     global gShell, gPrompts, gEditingPromptIndex
@@ -1369,7 +1503,7 @@ SendPromptToChat(*) {
     gShell.chatInput.Value := p.template
     gShell.chatInput.Focus()
 
-    ToolTip("Loaded '" p.name "' into chat — edit and send")
+    ToolTip("Loaded '" p.name "' into chat â€” edit and send")
     SetTimer(() => ToolTip(), -2000)
 }
 
@@ -1730,9 +1864,10 @@ BuildSettingsTab() {
 SaveSettings(*) {
     global gShell, CONFIG_FILE, gAlwaysOnTop, gRememberPos
     global gSaveMarkdownAutoEnabled, gSaveMarkdownAsEnabled
-    global gSavedX, gSavedY
+    global gSavedX, gSavedY, gSavedW, gSavedH
     content := "[Settings]`n"
     content .= "provider=" gShell.providerDDL.Text "`n"
+    content .= "apiKey=" gShell.openaiKeyEdit.Value "`n"
     content .= "openaiKey=" gShell.openaiKeyEdit.Value "`n"
     content .= "claudeKey=" gShell.claudeKeyEdit.Value "`n"
     content .= "openaiModel=" gShell.openaiModelEdit.Value "`n"
@@ -1744,6 +1879,8 @@ SaveSettings(*) {
     content .= "saveMdAs=" (gSaveMarkdownAsEnabled ? "1" : "0") "`n"
     content .= "savedX=" gSavedX "`n"
     content .= "savedY=" gSavedY "`n"
+    content .= "savedW=" gSavedW "`n"
+    content .= "savedH=" gSavedH "`n"
     try FileDelete(CONFIG_FILE)
     FileAppend(content, CONFIG_FILE)
     ToolTip("Settings saved!")
@@ -1753,13 +1890,16 @@ SaveSettings(*) {
 LoadSettings() {
     global gShell, CONFIG_FILE, gAlwaysOnTop, gRememberPos
     global gSaveMarkdownAutoEnabled, gSaveMarkdownAsEnabled
-    global gSavedX, gSavedY
+    global gSavedX, gSavedY, gSavedW, gSavedH
     if !FileExist(CONFIG_FILE)
         return
     try {
         provider := IniRead(CONFIG_FILE, "Settings", "provider", "OpenAI")
         gShell.providerDDL.Text := provider
-        gShell.openaiKeyEdit.Value := IniRead(CONFIG_FILE, "Settings", "openaiKey", "")
+        openaiKey := IniRead(CONFIG_FILE, "Settings", "openaiKey", "")
+        if openaiKey = ""
+            openaiKey := IniRead(CONFIG_FILE, "Settings", "apiKey", "")
+        gShell.openaiKeyEdit.Value := openaiKey
         gShell.claudeKeyEdit.Value := IniRead(CONFIG_FILE, "Settings", "claudeKey", "")
         gShell.openaiModelEdit.Value := IniRead(CONFIG_FILE, "Settings", "openaiModel", "gpt-4o-mini")
         gShell.claudeModelEdit.Value := IniRead(CONFIG_FILE, "Settings", "claudeModel", "claude-sonnet-4-20250514")
@@ -1772,6 +1912,8 @@ LoadSettings() {
         gSaveMarkdownAsEnabled := IniRead(CONFIG_FILE, "Utilities", "saveMdAs", "1") = "1"
         gSavedX := IniRead(CONFIG_FILE, "Utilities", "savedX", "")
         gSavedY := IniRead(CONFIG_FILE, "Utilities", "savedY", "")
+        gSavedW := IniRead(CONFIG_FILE, "Utilities", "savedW", "")
+        gSavedH := IniRead(CONFIG_FILE, "Utilities", "savedH", "")
         ; Apply always-on-top if it was saved on
         if gAlwaysOnTop {
             WinSetAlwaysOnTop("On", "ahk_id " gShell.gui.Hwnd)
@@ -1875,7 +2017,13 @@ CallOpenAI(prompt, history, sysPrompt := "") {
         model := gShell.openaiModelEdit.Value
     }
     if apiKey = ""
-        return "Please configure your OpenAI API key in Settings."
+        apiKey := EnvGet("OPENAI_API_KEY")
+    if model = ""
+        model := EnvGet("OPENAI_MODEL")
+    if model = ""
+        model := "gpt-4o-mini"
+    if apiKey = ""
+        return "Please configure your OpenAI API key in Settings or OPENAI_API_KEY."
 
     messages := "["
     if sysPrompt != ""
@@ -1893,11 +2041,13 @@ CallOpenAI(prompt, history, sysPrompt := "") {
 
     try {
         whr := ComObject("WinHttp.WinHttpRequest.5.1")
+        whr.SetTimeouts(5000, 5000, 15000, 120000)
         whr.Open("POST", "https://api.openai.com/v1/chat/completions", true)
         whr.SetRequestHeader("Content-Type", "application/json")
         whr.SetRequestHeader("Authorization", "Bearer " apiKey)
         whr.Send(body)
-        whr.WaitForResponse()
+        if !whr.WaitForResponse(120)
+            return "Request failed: AI request timed out."
         responseText := whr.ResponseText
         if RegExMatch(responseText, '"content"\s*:\s*"((?:[^"\\]|\\.)*)"', &match)
             return UnescapeJSON(match[1])
@@ -1921,7 +2071,13 @@ CallClaude(prompt, history, sysPrompt := "") {
         model := gShell.claudeModelEdit.Value
     }
     if apiKey = ""
-        return "Please configure your Claude API key in Settings."
+        apiKey := EnvGet("ANTHROPIC_API_KEY")
+    if model = ""
+        model := EnvGet("ANTHROPIC_MODEL")
+    if model = ""
+        model := "claude-sonnet-4-20250514"
+    if apiKey = ""
+        return "Please configure your Claude API key in Settings or ANTHROPIC_API_KEY."
 
     messages := "["
     for i, msg in history {
@@ -1941,12 +2097,14 @@ CallClaude(prompt, history, sysPrompt := "") {
 
     try {
         whr := ComObject("WinHttp.WinHttpRequest.5.1")
+        whr.SetTimeouts(5000, 5000, 15000, 120000)
         whr.Open("POST", "https://api.anthropic.com/v1/messages", true)
         whr.SetRequestHeader("Content-Type", "application/json")
         whr.SetRequestHeader("x-api-key", apiKey)
         whr.SetRequestHeader("anthropic-version", "2023-06-01")
         whr.Send(body)
-        whr.WaitForResponse()
+        if !whr.WaitForResponse(120)
+            return "Request failed: AI request timed out."
         responseText := whr.ResponseText
         if RegExMatch(responseText, '"text"\s*:\s*"((?:[^"\\]|\\.)*)"', &match)
             return UnescapeJSON(match[1])
@@ -2194,6 +2352,115 @@ OnGuiResize(thisGui, minMax, width, height) {
     try gShell.tabs.Move(,, width - 20, height - 60)
 }
 
+
+SmartFixActiveWindow(*) {
+    targetHwnd := WinExist("A")
+    if !targetHwnd {
+        ToolTip("No active window found")
+        SetTimer(() => ToolTip(), -1500)
+        return
+    }
+
+    savedClipboard := ClipboardAll()
+    A_Clipboard := ""
+    Send("^a")
+    Sleep(120)
+    Send("^c")
+
+    if !ClipWait(2) {
+        A_Clipboard := savedClipboard
+        ToolTip("No text found to fix")
+        SetTimer(() => ToolTip(), -1500)
+        return
+    }
+
+    textToFix := A_Clipboard
+    A_Clipboard := savedClipboard
+
+    if StrLen(Trim(textToFix)) < 2 {
+        ToolTip("No text found to fix")
+        SetTimer(() => ToolTip(), -1500)
+        return
+    }
+
+    ToolTip("Fixing text...")
+    response := CallAI(BuildSmartFixPrompt(textToFix), [])
+    ToolTip()
+
+    if SmartFixIsError(response) {
+        MsgBox(response, "Smart Fix Error", "Icon!")
+        return
+    }
+
+    response := SmartFixCleanResponse(response)
+    if response = "" {
+        MsgBox("Smart Fix returned an empty response.", "Smart Fix Error", "Icon!")
+        return
+    }
+
+    if !WinExist("ahk_id " targetHwnd) {
+        MsgBox("The original window is no longer available.", "Smart Fix Error", "Icon!")
+        return
+    }
+
+    WinActivate("ahk_id " targetHwnd)
+    WinWaitActive("ahk_id " targetHwnd,, 2)
+    Sleep(120)
+
+    A_Clipboard := response
+    ClipWait(1)
+    Send("^a")
+    Sleep(120)
+    Send("^v")
+    Sleep(150)
+    A_Clipboard := savedClipboard
+
+    ToolTip("Fixed! (Ctrl+Z to undo)")
+    SetTimer(() => ToolTip(), -2000)
+}
+
+BuildSmartFixPrompt(textToFix) {
+    prompt := "Fix and improve this text. Correct grammar, spelling, capitalization, punctuation, and flow while preserving the original meaning and intent."
+    prompt .= "`n`nCRITICAL RULES:"
+    prompt .= "`n- Return ONLY the corrected text."
+    prompt .= "`n- Do not include explanations, quotes, markdown, labels, or prefaces."
+    prompt .= "`n- Do not modify, remove, or alter URLs, file paths, email addresses, IP addresses, code identifiers, or technical IDs."
+    prompt .= "`n- Keep links and paths exactly as they appear."
+    prompt .= "`n- Only correct the natural language prose around protected technical text."
+    prompt .= "`n`nTEXT TO FIX:"
+    prompt .= "`n" textToFix
+    return prompt
+}
+
+SmartFixIsError(response) {
+    if response = ""
+        return true
+    if InStr(response, "API Error")
+        return true
+    if InStr(response, "configure your")
+        return true
+    if InStr(response, "Request failed")
+        return true
+    if InStr(response, "timed out")
+        return true
+    if InStr(response, "couldn't parse")
+        return true
+    return false
+}
+
+SmartFixCleanResponse(response) {
+    response := Trim(response)
+    if SubStr(response, 1, 1) = '"' && SubStr(response, -1) = '"'
+        response := SubStr(response, 2, -1)
+    if SubStr(response, 1, 3) = "```" {
+        response := RegExReplace(response, "s)^```[a-zA-Z0-9_-]*\R?", "")
+        response := RegExReplace(response, "s)\R?```$", "")
+        response := Trim(response)
+    }
+    return response
+}
+
+
 ; ============================================================
 ; GLOBAL HOTKEYS
 ; ============================================================
@@ -2211,6 +2478,11 @@ OnGuiResize(thisGui, minMax, width, height) {
 }
 
 ^!y:: {
+    if SaveActiveHtmlPanelState() {
+        ToolTip("Panel position saved")
+        SetTimer(() => ToolTip(), -1500)
+        return
+    }
     ToggleRememberPos()
 }
 
@@ -2276,7 +2548,7 @@ ShowQuickActionPopup() {
 
     ; Header
     popGui.SetFont("s8 c888888", "Segoe UI")
-    popGui.Add("Text", "xm w200", "⚡ QUICK ACTIONS  (Esc to close)")
+    popGui.Add("Text", "xm w200", "âš¡ QUICK ACTIONS  (Esc to close)")
     popGui.Add("Text", "xm w200 h1 Background2a2a2a")
     popGui.SetFont("s9 Bold cDDDDDD", "Segoe UI")
 
@@ -2312,7 +2584,7 @@ ShowQuickActionPopup() {
     for i, b in builtins {
         if b.name = "To Clipboard" {
             popGui.Add("Text", "xm w200 h1 Background2a2a2a y+4")
-            btn := popGui.Add("Button", "xm w200 h28", "📋 Copy Selection")
+            btn := popGui.Add("Button", "xm w200 h28", "ðŸ“‹ Copy Selection")
             btn.OnEvent("Click", (*) => (A_Clipboard := gSelectedText, ToolTip("Copied!"), SetTimer(() => ToolTip(), -1000), popGui.Destroy()))
         } else {
             btn := popGui.Add("Button", "xm w200 h28", b.name)
@@ -2389,58 +2661,11 @@ ProcessWithPrompt(promptTemplate, replaceText := true, showPopup := false) {
     }
 }
 
-^Space:: {
-    global gShell
-    oldClip := A_Clipboard
-    A_Clipboard := ""
-    Send("^a")
-    Sleep(100)
-    Send("^c")
-    if !ClipWait(2) {
-        A_Clipboard := oldClip
-        ToolTip("No text found!")
-        SetTimer(() => ToolTip(), -1500)
-        return
-    }
-    textToFix := A_Clipboard
-    if StrLen(textToFix) < 2 {
-        A_Clipboard := oldClip
-        return
-    }
-    ToolTip("Fixing text...")
-    fixPrompt := "Fix and improve this text. Correct all grammar, spelling, capitalization, and punctuation errors. Make the text coherent and well-organized while preserving the original meaning and intent."
-    fixPrompt .= "`n`nCRITICAL RULES:"
-    fixPrompt .= "`n- Return ONLY the corrected text with no explanations, no quotes, no markdown formatting — just the clean corrected text."
-    fixPrompt .= "`n- DO NOT modify, remove, or alter any URLs (http://, https://), file paths (C:\, D:\, O:\, \\, /mnt/), or links of any kind. Leave them EXACTLY as they appear."
-    fixPrompt .= "`n- DO NOT modify email addresses, IP addresses, or any technical identifiers."
-    fixPrompt .= "`n- Only correct the natural language prose around these elements."
-    fixPrompt .= "`n`n" textToFix
-    response := CallAI(fixPrompt, [])
-    ToolTip()
-    if InStr(response, "API Error") || InStr(response, "configure") || InStr(response, "failed") {
-        MsgBox(response, "Smart Fix Error", "Icon!")
-        A_Clipboard := oldClip
-        Send("{End}")
-        return
-    }
-    response := Trim(response)
-    if SubStr(response, 1, 1) = '"' && SubStr(response, -1) = '"'
-        response := SubStr(response, 2, -1)
-    ; Re-select all before pasting to guarantee replacement
-    Send("^a")
-    Sleep(100)
-    A_Clipboard := response
-    ClipWait(1)
-    Send("^v")
-    Sleep(150)
-    A_Clipboard := oldClip
-    ToolTip("Fixed! (Ctrl+Z to undo)")
-    SetTimer(() => ToolTip(), -2000)
-}
+^Space::SmartFixActiveWindow()
 
 
 ; ============================================================
-; HTML PANEL HOTKEYS — Ctrl+Alt+C/P/K/M
+; HTML PANEL HOTKEYS â€” Ctrl+Alt+C/P/K/M
 
 ; Ctrl+Alt+T = Toggle always-on-top for ACTIVE window (works on Chrome, Edge, anything)
 ^!t:: {
@@ -2451,7 +2676,7 @@ ProcessWithPrompt(promptTemplate, replaceText := true, showPopup := false) {
         ToolTip("Unpinned")
     } else {
         WinSetAlwaysOnTop(1, "ahk_id " hwnd)
-        ToolTip("📌 Pinned on top")
+        ToolTip("ðŸ“Œ Pinned on top")
     }
     SetTimer(() => ToolTip(), -1500)
 }
@@ -2461,45 +2686,47 @@ XButton2:: WinCardinalMover("XButton2", "Ctrl")
 ; ============================================================
 
 LaunchHtmlPanel(url, title) {
-    ; Map short keys to actual Chrome window title fragments
+    ; Map short keys to the specific app-window titles we own.
+    ; This avoids collisions with other tools that happen to include
+    ; words like "Clipboard" or "Calendar" in their window titles.
     static titleMap := Map(
-        "POF-Clipboard", "Clipboard",
-        "POF-Prompts",   "Prompt",
-        "POF-Links",     "Links",
-        "POF-Calendar",  "Calendar"
+        "POF-Clipboard", ["POF 2828 — Clipboard", "POF 2828 - Clipboard", "POF 2828 â€” Clipboard"],
+        "POF-Prompts",   ["POF 2828 — Prompt Picker", "POF 2828 Prompt Picker"],
+        "POF-Links",     ["POF 2828 — Research Links", "POF 2828 â€” Research Links"],
+        "POF-Calendar",  ["Task Calendar · POF 2828", "Task Calendar Â· POF 2828"],
+        "POF-Deepcrawl", ["Deepcrawl"],
+        "POF-n8n",       ["n8n"],
+        "POF-Search",    ["Search"]
     )
-    searchTitle := titleMap.Has(title) ? titleMap[title] : title
-    if WinExist(searchTitle " ahk_exe chrome.exe") {
-        HideFromTaskbar(WinGetID(searchTitle " ahk_exe chrome.exe"))
-        WinActivate(searchTitle " ahk_exe chrome.exe")
-        return
-    }
-    if WinExist(searchTitle " ahk_exe msedge.exe") {
-        HideFromTaskbar(WinGetID(searchTitle " ahk_exe msedge.exe"))
-        WinActivate(searchTitle " ahk_exe msedge.exe")
-        return
+    searchTitles := titleMap.Has(title) ? titleMap[title] : [title]
+    for _, candidateTitle in searchTitles {
+        if WinExist(candidateTitle " ahk_exe msedge.exe") {
+            hwnd := WinGetID(candidateTitle " ahk_exe msedge.exe")
+            HideFromTaskbar(hwnd)
+            ApplyHtmlPanelState(hwnd)
+            WinActivate(candidateTitle " ahk_exe msedge.exe")
+            return
+        }
     }
 
-    ; Launch in Chrome app mode
-    chrome := ""
-    for , p in ["C:\Program Files\Google\Chrome\Application\chrome.exe",
-              "C:\Program Files (x86)\Google\Chrome\Application\chrome.exe"] {
+
+    ; Launch in Edge app mode (locked to Edge; never Chrome)
+    browser := ""
+    for , p in ["C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+              "C:\Program Files\Microsoft\Edge\Application\msedge.exe"] {
         if FileExist(p) {
-            chrome := p
+            browser := p
             break
         }
     }
-    if chrome = "" {
-        chrome := "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
-        if !FileExist(chrome)
-            chrome := "msedge.exe"
-    }
-    Run(chr(34) . chrome . chr(34) . " --app=" . url . " --window-size=420,750 --disable-extensions --disable-background-networking --disable-sync")
+    if browser = ""
+        browser := "msedge.exe"
+    Run(chr(34) . browser . chr(34) . " --app=" . url . " --window-size=420,750 --disable-extensions --disable-background-networking --disable-sync --disable-component-update --disable-features=msEdgeSidebarV2,msUndersideButton,EdgeShoppingAssistant --no-first-run --no-default-browser-check")
     ; After launching, poll for window and hide from taskbar (repeating timer, 500ms interval, 15s timeout)
-    SetTimer(HideNewPanel.Bind(searchTitle, A_TickCount), 500)
+    SetTimer(HideNewPanel.Bind(searchTitles, A_TickCount), 500)
 }
 
-HideNewPanel(searchTitle, startTick) {
+HideNewPanel(searchTitles, startTick) {
     ; Give up after 15 seconds
     if (A_TickCount - startTick > 15000) {
         SetTimer(, 0)
@@ -2507,32 +2734,173 @@ HideNewPanel(searchTitle, startTick) {
     }
     ; Try both Chrome and Edge
     for , exe in ["chrome.exe", "msedge.exe"] {
-        winTitle := searchTitle " ahk_exe " exe
-        if WinExist(winTitle) {
-            hwnd := WinGetID(winTitle)
-            HideFromTaskbar(hwnd)
-            SetTimer(, 0)  ; stop repeating
-            return
+        for _, candidateTitle in searchTitles {
+            winTitle := candidateTitle " ahk_exe " exe
+            if WinExist(winTitle) {
+                hwnd := WinGetID(winTitle)
+                HideFromTaskbar(hwnd)
+                ApplyHtmlPanelState(hwnd)
+                SetTimer(, 0)  ; stop repeating
+                return
+            }
         }
     }
 }
 
+ApplyHtmlPanelState(hwnd) {
+    stateFile := A_ScriptDir "\Data\window_state.json"
+    defaultW := 420
+    defaultH := 820
+    try {
+        MonitorGetWorkArea(1, &monLeft, &monTop, &monRight, &monBottom)
+    } catch {
+        monLeft := 0, monTop := 0, monRight := A_ScreenWidth, monBottom := A_ScreenHeight
+    }
+    defaultX := monRight - defaultW - 24
+    defaultY := monTop + 24
+
+    state := ""
+    if FileExist(stateFile) {
+        try {
+            state := FileRead(stateFile, "UTF-8")
+        } catch {
+            state := ""
+        }
+    }
+
+    x := defaultX, y := defaultY, w := defaultW, h := defaultH
+    hasSavedPos := false
+    if (state != "") {
+        if RegExMatch(state, '"x"\s*:\s*(-?\d+)', &mx)
+            x := Integer(mx[1])
+        if RegExMatch(state, '"y"\s*:\s*(-?\d+)', &my)
+            y := Integer(my[1])
+        if RegExMatch(state, '"w"\s*:\s*(\d+)', &mw)
+            w := Integer(mw[1])
+        if RegExMatch(state, '"h"\s*:\s*(\d+)', &mh)
+            h := Integer(mh[1])
+        hasSavedPos := RegExMatch(state, '"x"\s*:\s*(-?\d+)') && RegExMatch(state, '"y"\s*:\s*(-?\d+)')
+    }
+
+    ; Clamp saved positions back onto the current visible work area so
+    ; browser app panels do not reopen off-screen after monitor/layout changes.
+    if (w < 280)
+        w := defaultW
+    if (h < 220)
+        h := defaultH
+    maxW := monRight - monLeft
+    maxH := monBottom - monTop
+    if (w > maxW)
+        w := maxW
+    if (h > maxH)
+        h := maxH
+    if (x < monLeft)
+        x := monLeft + 12
+    if (y < monTop)
+        y := monTop + 12
+    if (x + w > monRight)
+        x := monRight - w - 12
+    if (y + h > monBottom)
+        y := monBottom - h - 12
+
+    if (hasSavedPos || state = "") {
+        try {
+            WinRestore("ahk_id " hwnd)
+        } catch {
+        }
+        try {
+            WinMove(x, y, w, h, "ahk_id " hwnd)
+        } catch {
+        }
+    }
+
+    if RegExMatch(state, '"pinned"\s*:\s*true') {
+        try {
+            WinSetAlwaysOnTop("On", "ahk_id " hwnd)
+        } catch {
+        }
+    } else {
+        try {
+            WinSetAlwaysOnTop("Off", "ahk_id " hwnd)
+        } catch {
+        }
+    }
+}
+
+; Ctrl+Shift+Space = Quick action popup (select text first, popup appears at mouse)
+^+Space:: {
+    global gSelectedText
+    oldClip := A_Clipboard
+    A_Clipboard := ""
+    Send("^c")
+    if ClipWait(1)
+        gSelectedText := A_Clipboard
+    A_Clipboard := oldClip
+    ShowQuickActionPopup()
+}
+
 ; Ctrl+Alt+C = Clipboard (HTML)
 ^!c:: {
-    LaunchHtmlPanel("http://localhost:3456/clipboard3", "POF-Clipboard")
+    LaunchHtmlPanel("http://127.0.0.1:3456/clipboard3", "POF-Clipboard")
+}
+
+; Ctrl+Shift+P = Popup Hub (action launcher)
+^+p:: {
+    Run('"D:\DONT TOUCH BOOT UP\PopupHub\START_POPUP_HUB.bat"')
 }
 
 ; Ctrl+Alt+P = Prompts (HTML)
 ^!p:: {
-    LaunchHtmlPanel("http://localhost:3456/prompts", "POF-Prompts")
+    LaunchHtmlPanel("http://127.0.0.1:3456/prompts", "POF-Prompts")
 }
 
 ; Ctrl+Alt+K = Links (web research)
 ^!k:: {
-    LaunchHtmlPanel("http://localhost:3456/links", "POF-Links")
+    LaunchHtmlPanel("http://127.0.0.1:3456/links", "POF-Links")
 }
 
 ; Ctrl+Alt+M = Calendar / Tasks
 ^!m:: {
-    LaunchHtmlPanel("http://localhost:3456/calendar", "POF-Calendar")
+    LaunchHtmlPanel("http://127.0.0.1:3456/calendar", "POF-Calendar")
 }
+
+; â”€â”€ Quick-paste slots 1-10 (fed by the clipboard front end via slot_cache) â”€â”€
+; The web UI writes each slot to a plain .txt; these hotkeys paste it, and work
+; even if the front end is closed because they read the local cache file.
+SlotCacheDir := A_ScriptDir "\slot_cache"
+
+PasteSlot(n) {
+    global SlotCacheDir
+    f := SlotCacheDir "\slot_" n ".txt"
+    if !FileExist(f) {
+        ToolTip("Slot " n " is empty")
+        SetTimer(() => ToolTip(), -800)
+        return
+    }
+    A_Clipboard := FileRead(f, "UTF-8")
+    if ClipWait(0.6)
+        Send("^v")
+}
+
+RefreshSlots() {
+    try {
+        req := ComObject("WinHttp.WinHttpRequest.5.1")
+        req.Open("GET", "http://127.0.0.1:3456/api/slots/refresh", false)
+        req.Send()
+    }
+}
+
+^!1::PasteSlot(1)
+^!2::PasteSlot(2)
+^!3::PasteSlot(3)
+^!4::PasteSlot(4)
+^!5::PasteSlot(5)
+^!6::PasteSlot(6)
+^!7::PasteSlot(7)
+^!8::PasteSlot(8)
+^!9::PasteSlot(9)
+^!0::PasteSlot(10)
+
+RefreshSlots()
+SetTimer(RefreshSlots, 30000)
+

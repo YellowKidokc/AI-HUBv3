@@ -7,7 +7,7 @@
 ;   F5          = Pick coordinates (crosshair mode)
 ;   F8          = Start / Stop automation
 ;   F12         = Emergency Stop
-;   Ctrl+Alt+1-5 = Jump to slot
+;   Ctrl+Alt+F1-F5 = Jump to slot
 ; ============================================================
 
 #Requires AutoHotkey v2.0+
@@ -130,7 +130,7 @@ Build_AutoClickerTab() {
 
     gShell.gui.AddText("x500 y+15 c888888",
         "F5 = Pick coords    F8 = Start/Stop    F12 = Emergency Stop`n" .
-        "Ctrl+Alt+1-5 = Jump to slot")
+        "Ctrl+Alt+F1-F5 = Jump to slot")
 
     AC_RefreshLV()
     AC_LoadSlot()
@@ -404,27 +404,27 @@ F12:: {
     SetTimer(() => ToolTip(), -2000)
 }
 
-^!1:: {
+^!F1:: {
     global acControls
     acControls.slotDDL.Text := "1"
     AC_LoadSlot()
 }
-^!2:: {
+^!F2:: {
     global acControls
     acControls.slotDDL.Text := "2"
     AC_LoadSlot()
 }
-^!3:: {
+^!F3:: {
     global acControls
     acControls.slotDDL.Text := "3"
     AC_LoadSlot()
 }
-^!4:: {
+^!F4:: {
     global acControls
     acControls.slotDDL.Text := "4"
     AC_LoadSlot()
 }
-^!5:: {
+^!F5:: {
     global acControls
     acControls.slotDDL.Text := "5"
     AC_LoadSlot()

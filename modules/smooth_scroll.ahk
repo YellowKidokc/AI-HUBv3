@@ -105,7 +105,14 @@ SS_SmoothH() {
     step := sign * magnitude
     wParam := step << 16
     lParam := (SS_TargetX & 0xFFFF) | ((SS_TargetY & 0xFFFF) << 16)
-    PostMessage(0x20E, wParam, lParam, , "ahk_id " SS_TargetHwnd)
+    try {
+        PostMessage(0x20E, wParam, lParam, , "ahk_id " SS_TargetHwnd)
+    } catch {
+        SS_HAccum := 0
+        SS_CurrStepH := SS_SCROLL_SPEED
+        SetTimer(SS_SmoothH, 0)
+        return
+    }
     SS_HAccum -= step
     SS_CurrStepH := Min(SS_CurrStepH + SS_SCROLL_ACCEL, SS_MAX_STEP)
 }
@@ -139,7 +146,12 @@ SS_PostVerticalStep(step, hwnd, className, screenX, screenY) {
 
     wParam := step << 16
     lParam := (screenX & 0xFFFF) | ((screenY & 0xFFFF) << 16)
-    PostMessage(WM_MOUSEWHEEL, wParam, lParam, , "ahk_id " hwnd)
+    try {
+        PostMessage(WM_MOUSEWHEEL, wParam, lParam, , "ahk_id " hwnd)
+    } catch {
+        SS_IsInjecting := false
+        return
+    }
     SetTimer(() => (SS_IsInjecting := false), -20)
 }
 

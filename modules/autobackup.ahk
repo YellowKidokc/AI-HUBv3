@@ -29,7 +29,7 @@ Hub_RunBackup() {
     }
 
     ; Back up Data folder (clips, prompts, bookmarks JSON) — may not exist on fresh installs
-    dataDir := A_ScriptDir "\clipsync-bridge\data"
+    dataDir := A_ScriptDir "\Data"
     if DirExist(dataDir) {
         Loop Files dataDir "\*.*" {
             try FileCopy(A_LoopFileFullPath, latestDir "\Data\" A_LoopFileName, true)

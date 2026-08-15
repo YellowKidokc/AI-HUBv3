@@ -70,7 +70,34 @@
     display: flex;
     align-items: center;
     gap: 6px;
+    flex-wrap: wrap;
+    justify-content: flex-end;
   }
+  .utility-row {
+    display: flex;
+    gap: 6px;
+    margin-top: 8px;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+  .utility-row.secondary { justify-content: space-between; }
+  .utility-group { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .mini-btn, .page-select {
+    background: #12121c;
+    border: 1px solid #1e1e2e;
+    color: #8b90a0;
+    padding: 5px 10px;
+    border-radius: 6px;
+    font-size: 10px;
+    font-family: inherit;
+    letter-spacing: 1px;
+    cursor: pointer;
+    transition: all 0.12s ease;
+  }
+  .mini-btn:hover, .page-select:hover { border-color: #3a3a4a; color: #c8ccd4; }
+  .mini-btn.on { color: #10b981; border-color: rgba(16,185,129,.4); background: rgba(16,185,129,.08); }
+  .mini-btn.warn { color: #f97316; }
+  .meta-text { font-size: 10px; color: #555; letter-spacing: 1px; }
 
   /* Search */
   .search-wrap {
@@ -193,6 +220,11 @@
   .preview-body {
     flex: 1; overflow-y: auto; padding: 14px 18px;
   }
+  .preview-body.copy-surface { cursor: copy; }
+  .preview-click-hint {
+    font-size: 10px; color: #4b5563; letter-spacing: 1px;
+    margin-bottom: 10px; text-transform: uppercase;
+  }
   .preview-pre {
     margin: 0; white-space: pre-wrap; font-size: 13px;
     line-height: 1.7; color: #9ca3af; font-family: inherit;
@@ -267,7 +299,16 @@
     display: flex; justify-content: space-between; align-items: center;
     font-size: 10px; color: #2a2a3a; background: #0a0a0f; flex-shrink: 0;
   }
+  .footer-left { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
   .footer-keys { display: flex; gap: 14px; }
+  .pager { display: flex; align-items: center; gap: 6px; }
+  .pager-btn {
+    background: #12121c; border: 1px solid #1e1e2e; color: #8b90a0;
+    border-radius: 5px; padding: 3px 8px; font-size: 10px; font-family: inherit;
+    cursor: pointer;
+  }
+  .pager-btn:disabled { opacity: .35; cursor: default; }
+  .pager-label { font-size: 10px; color: #666; min-width: 60px; text-align: center; }
   .kbd {
     color: #555; border: 1px solid #1e1e2e; padding: 1px 5px;
     border-radius: 2px; font-size: 9px; margin-right: 3px;
@@ -316,7 +357,7 @@
       <span class="brand-sub">PROMPT PICKER</span>
     </div>
     <div class="header-actions">
-      <button class="chain-btn" onclick="openNewPrompt()" style="background:rgba(245,158,11,.12);color:#f59e0b;border-color:rgba(245,158,11,.3)">+ NEW</button>`n      <button class="chain-btn" onclick="exportPromptsBridge()">EXPORT</button>
+      <button class="chain-btn" onclick="openNewPrompt()" style="background:rgba(245,158,11,.12);color:#f59e0b;border-color:rgba(245,158,11,.3)">+ NEW</button>
       <button class="chain-btn" id="chainToggle" onclick="toggleChain()">
         ⚡ CHAIN <span id="chainCount"></span>
       </button>
@@ -327,6 +368,26 @@
     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
   </div>
   <div class="tabs" id="tabBar"></div>
+  <div class="utility-row">
+    <button class="mini-btn" id="btnPin" onclick="togglePromptPin()">&#x1F4CC; PIN</button>
+    <button class="mini-btn" onclick="savePromptWindowPos()">&#x1F4BE; SAVE WIN</button>
+    <button class="mini-btn warn" onclick="dedupeSavedPrompts()">&#x1F9F9; DEDUPE</button>
+    <button class="mini-btn" onclick="exportPromptData()">&#x2B07; EXPORT</button>
+    <button class="mini-btn" onclick="document.getElementById('promptImportFile').click()">&#x2B06; IMPORT</button>
+  </div>
+  <div class="utility-row secondary">
+    <div class="utility-group">
+      <span class="meta-text">PAGE SIZE</span>
+      <select class="page-select" id="pageSizeSelect" onchange="changePageSize(this.value)">
+        <option value="100">100</option>
+        <option value="200" selected>200</option>
+        <option value="300">300</option>
+      </select>
+    </div>
+    <div class="utility-group">
+      <span class="meta-text" id="savedPromptMeta">Saved prompts ready</span>
+    </div>
+  </div>
 </div>
 
 <div class="main">
@@ -361,13 +422,21 @@
 </div>
 
 <div class="footer">
-  <span id="cmdCount">0 commands</span>
+  <div class="footer-left">
+    <span id="cmdCount">0 commands</span>
+    <div class="pager">
+      <button class="pager-btn" id="prevPageBtn" onclick="changePage(-1)">◀</button>
+      <span class="pager-label" id="pageLabel">1 / 1</span>
+      <button class="pager-btn" id="nextPageBtn" onclick="changePage(1)">▶</button>
+    </div>
+  </div>
   <div class="footer-keys">
     <span><span class="kbd">↑↓</span> navigate</span>
     <span><span class="kbd">Enter</span> copy & close</span>
     <span><span class="kbd">Esc</span> close</span>
   </div>
 </div>
+<input type="file" id="promptImportFile" accept=".json" style="display:none" onchange="handlePromptImport(event)">
 
 <script>
 // ============================================================
@@ -448,14 +517,64 @@ let editMode = false;
 let editText = "";
 let chain = [];
 let selectedIndex = -1; // for keyboard nav
+let currentPage = 0;
+let pageSize = 200;
+let pagedItems = [];
+let promptPinned = false;
 const BRIDGE_HINT = 'C:\\Users\\lowes\\Desktop\\Personal dashboard\\Data\\Prompts';
+const PROMPT_API = 'http://localhost:3456/api/prompts';
+const WINDOW_API = 'http://localhost:3456';
+const WINDOW_TITLE = 'POF 2828 Prompt Picker';
 
-// Build flat item list
-Object.entries(COMMANDS).forEach(([catKey, cat]) => {
-  cat.items.forEach(item => {
-    allItems.push({ ...item, category: catKey, categoryLabel: cat.label, color: cat.color });
+function slugifyCategory(value) {
+  return (value || 'saved')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '') || 'saved';
+}
+
+function rebuildItems() {
+  allItems = [];
+  Object.entries(COMMANDS).forEach(([catKey, cat]) => {
+    cat.items.forEach(item => {
+      allItems.push({ ...item, category: catKey, categoryLabel: cat.label, color: cat.color });
+    });
   });
-});
+}
+
+async function loadSavedPrompts() {
+  try {
+    const r = await fetch(PROMPT_API);
+    if (!r.ok)
+      throw new Error('Prompt API unavailable');
+
+    const saved = await r.json();
+    Object.keys(COMMANDS)
+      .filter(key => key.startsWith('saved_'))
+      .forEach(key => delete COMMANDS[key]);
+
+    saved.forEach((prompt, index) => {
+      const categoryName = (prompt.category || 'Saved').trim() || 'Saved';
+      const catKey = `saved_${slugifyCategory(categoryName)}`;
+      if (!COMMANDS[catKey]) {
+        COMMANDS[catKey] = {
+          label: categoryName.toUpperCase(),
+          color: '#e8a912',
+          items: [],
+        };
+      }
+      COMMANDS[catKey].items.push({
+        id: prompt.id || `saved_${index}`,
+        name: prompt.name || `Saved Prompt ${index + 1}`,
+        short: (prompt.tags && prompt.tags.length ? prompt.tags.join(' · ') : (prompt.description || 'Saved prompt')).slice(0, 80),
+        template: prompt.content || '',
+      });
+    });
+  } catch (err) {
+    console.error('Failed to load saved prompts', err);
+  }
+  rebuildItems();
+}
 
 // ============================================================
 // RENDER
@@ -469,6 +588,10 @@ function render() {
     if (q && !item.name.toLowerCase().includes(q) && !item.short.toLowerCase().includes(q) && !item.template.toLowerCase().includes(q)) return false;
     return true;
   });
+  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+  if (currentPage >= totalPages) currentPage = totalPages - 1;
+  if (currentPage < 0) currentPage = 0;
+  pagedItems = filtered.slice(currentPage * pageSize, (currentPage + 1) * pageSize);
 
   // Tab bar
   const cats = [
@@ -490,11 +613,12 @@ function render() {
   if (filtered.length === 0) {
     lp.innerHTML = '<div style="padding:40px 20px;text-align:center;color:#3a3a4a;font-size:12px">No matches</div>';
   } else {
-    lp.innerHTML = filtered.map((item, i) => {
+    lp.innerHTML = pagedItems.map((item, i) => {
       const sel = item.id === selectedId;
       const inChain = chain.some(c => c.id === item.id);
+      const globalIndex = currentPage * pageSize + i;
       return `<div class="cmd-row ${sel ? 'selected' : ''}" style="${sel ? `border-left-color:${item.color}` : ''}"
-        onclick="selectItem('${item.id}')" data-idx="${i}">
+        onclick="selectItem('${item.id}')" data-idx="${globalIndex}">
         <div class="cmd-info">
           <div class="cmd-name-row">
             <span class="cmd-name" style="color:${item.color}">${esc(item.name)}</span>
@@ -514,6 +638,7 @@ function render() {
     pp.innerHTML = '<div class="empty-preview"><div>SELECT A COMMAND</div><div>or start typing to search</div></div>';
   } else {
     const tpl = editMode ? editText : sel.template;
+    const canDelete = isSavedPrompt(sel);
     pp.innerHTML = `
       <div class="preview-header">
         <div class="preview-title-wrap">
@@ -524,15 +649,16 @@ function render() {
           <button class="action-btn btn-edit ${editMode ? 'active' : ''}" onclick="toggleEdit()">
             ${editMode ? 'PREVIEW' : 'EDIT'}
           </button>
+          ${canDelete ? `<button class="action-btn btn-edit" style="border-color:rgba(239,68,68,.28);color:#ef4444" onclick="deletePrompt('${sel.id}')">DELETE</button>` : ''}
           <button class="action-btn btn-copy" id="copyBtn" onclick="copyAndClose()">
             📋 COPY & CLOSE
           </button>
         </div>
       </div>
-      <div class="preview-body">
+      <div class="preview-body ${editMode ? '' : 'copy-surface'}" ${editMode ? '' : 'onclick="copyOnly()" title="Click to copy"'}>
         ${editMode
           ? `<textarea class="preview-edit" oninput="editText=this.value">${esc(tpl)}</textarea>`
-          : `<pre class="preview-pre">${highlightTemplate(tpl)}</pre>`
+          : `<div class="preview-click-hint">Click anywhere here to copy</div><pre class="preview-pre">${highlightTemplate(tpl)}</pre>`
         }
       </div>`;
   }
@@ -541,7 +667,11 @@ function render() {
   renderChain();
 
   // Count
-  document.getElementById('cmdCount').textContent = filtered.length + ' commands';
+  document.getElementById('cmdCount').textContent = filtered.length + ' prompts';
+  document.getElementById('pageLabel').textContent = `${currentPage + 1} / ${totalPages}`;
+  document.getElementById('prevPageBtn').disabled = currentPage === 0;
+  document.getElementById('nextPageBtn').disabled = currentPage >= totalPages - 1;
+  document.getElementById('savedPromptMeta').textContent = `${filtered.length} visible • ${pageSize}/page`;
 }
 
 function renderChain() {
@@ -581,11 +711,13 @@ function selectItem(id) {
   const item = allItems.find(i => i.id === id);
   if (item) editText = item.template;
   selectedIndex = filtered.findIndex(i => i.id === id);
+  if (selectedIndex >= 0) currentPage = Math.floor(selectedIndex / pageSize);
   render();
 }
 
 function setCategory(cat) {
   activeCategory = cat;
+  currentPage = 0;
   render();
 }
 
@@ -619,6 +751,53 @@ function copyOnly() {
     if (btn) { btn.textContent = '✓ COPIED'; btn.classList.add('copied'); }
     setTimeout(() => render(), 1200);
   });
+}
+
+function isSavedPrompt(item) {
+  return !!item && typeof item.category === 'string' && item.category.startsWith('saved_');
+}
+
+async function deletePrompt(id) {
+  const sel = allItems.find(i => i.id === id);
+  if (!sel || !isSavedPrompt(sel)) {
+    showToast('Built-in prompts stay put');
+    return;
+  }
+  if (!confirm(`Delete prompt "${sel.name}"?`)) return;
+  try {
+    const r = await fetch(`${PROMPT_API}/${encodeURIComponent(id)}`, { method: 'DELETE' });
+    if (!r.ok) throw new Error();
+    await loadSavedPrompts();
+    selectedId = null;
+    selectedIndex = -1;
+    render();
+    showToast('PROMPT DELETED');
+  } catch {
+    showToast('Delete failed');
+  }
+}
+
+async function dedupeSavedPrompts() {
+  const saved = allItems.filter(isSavedPrompt);
+  const seen = new Set();
+  const dupes = [];
+  saved.forEach(item => {
+    const key = `${(item.name || '').trim().toLowerCase()}|${(item.template || '').trim().toLowerCase()}`;
+    if (!key || key === '|') return;
+    if (seen.has(key)) dupes.push(item.id);
+    else seen.add(key);
+  });
+  if (!dupes.length) {
+    showToast('No duplicates');
+    return;
+  }
+  if (!confirm(`Delete ${dupes.length} duplicate saved prompts?`)) return;
+  for (const id of dupes) {
+    await fetch(`${PROMPT_API}/${encodeURIComponent(id)}`, { method: 'DELETE' }).catch(() => null);
+  }
+  await loadSavedPrompts();
+  render();
+  showToast(`Removed ${dupes.length}`);
 }
 
 function addToChain(id) {
@@ -671,6 +850,123 @@ async function exportPromptsBridge() {
   await saveBridgeExport(items, `prompt_bridge_${ts.slice(0, 10)}.json`);
 }
 
+function exportPromptData() {
+  const items = allItems.filter(isSavedPrompt).map(item => ({
+    id: item.id,
+    name: item.name,
+    category: item.categoryLabel,
+    content: item.template,
+    description: item.short
+  }));
+  const blob = new Blob([JSON.stringify(items, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `pof2828-prompts-${new Date().toISOString().slice(0, 10)}.json`;
+  a.click();
+  URL.revokeObjectURL(a.href);
+  showToast('PROMPTS EXPORTED');
+}
+
+async function handlePromptImport(event) {
+  const file = event.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = async ev => {
+    try {
+      const data = JSON.parse(ev.target.result);
+      const items = Array.isArray(data) ? data : Array.isArray(data.items) ? data.items : [];
+      let imported = 0;
+      for (const item of items) {
+        const name = (item.name || item.title || '').trim();
+        const content = (item.content || item.template || '').trim();
+        if (!name || !content) continue;
+        const payload = {
+          name,
+          content,
+          category: (item.category || 'Imported').trim() || 'Imported',
+          description: item.description || content.slice(0, 80),
+          tags: Array.isArray(item.tags) ? item.tags : []
+        };
+        const r = await fetch(PROMPT_API, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        if (r.ok) imported += 1;
+      }
+      await loadSavedPrompts();
+      currentPage = 0;
+      render();
+      showToast(`IMPORTED ${imported}`);
+    } catch {
+      showToast('Bad import file');
+    }
+  };
+  reader.readAsText(file);
+  event.target.value = '';
+}
+
+function changePage(delta) {
+  currentPage += delta;
+  render();
+}
+
+function changePageSize(value) {
+  pageSize = Math.max(10, parseInt(value, 10) || 200);
+  currentPage = 0;
+  render();
+}
+
+async function togglePromptPin(force) {
+  promptPinned = typeof force === 'boolean' ? force : !promptPinned;
+  document.getElementById('btnPin').classList.toggle('on', promptPinned);
+  try {
+    const r = await fetch(`${WINDOW_API}/window/pin`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: WINDOW_TITLE, pinned: promptPinned })
+    });
+    if (!r.ok) throw new Error();
+    showToast(promptPinned ? 'PINNED' : 'UNPINNED');
+  } catch {
+    showToast('Pin error');
+  }
+}
+
+async function savePromptWindowPos() {
+  const pos = { x: screenX, y: screenY, w: outerWidth, h: outerHeight };
+  localStorage.setItem('pof_prompt_pos', JSON.stringify(pos));
+  try {
+    await fetch(`${WINDOW_API}/window/position`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: WINDOW_TITLE, ...pos })
+    });
+    showToast('WINDOW SAVED');
+  } catch {
+    showToast('Saved locally');
+  }
+}
+
+async function restorePromptWindowState() {
+  try {
+    const r = await fetch(`${WINDOW_API}/window-state`);
+    if (!r.ok) return;
+    const state = await r.json();
+    const pos = state.position;
+    const pin = state.pin;
+    if (pos && typeof pos.x === 'number') {
+      resizeTo(pos.w || outerWidth, pos.h || outerHeight);
+      moveTo(pos.x, pos.y);
+    }
+    if (pin && pin.pinned) {
+      promptPinned = true;
+      document.getElementById('btnPin').classList.add('on');
+      setTimeout(() => togglePromptPin(true), 200);
+    }
+  } catch {}
+}
+
 function showToast(msg) {
   const t = document.createElement('div');
   t.className = 'toast';
@@ -699,6 +995,7 @@ document.addEventListener('keydown', (e) => {
       selectedIndex = Math.max(selectedIndex - 1, 0);
     }
     selectedId = filtered[selectedIndex].id;
+    currentPage = Math.floor(selectedIndex / pageSize);
     editMode = false;
     editText = filtered[selectedIndex].template;
     render();
@@ -776,10 +1073,15 @@ async function saveBridgeExport(items, filename) {
 
 document.getElementById('searchInput').addEventListener('input', () => {
   selectedIndex = -1;
+  currentPage = 0;
   render();
 });
 
-render();
+(async () => {
+  await restorePromptWindowState();
+  await loadSavedPrompts();
+  render();
+})();
 </script>
 
 <!-- NEW PROMPT MODAL -->
@@ -817,8 +1119,13 @@ async function saveNewPrompt(){
   if(!name||!content){showToast('Name and content required');return}
   const prompt={name,content,category,tags,description:content.substring(0,80),meta:{slash:isSlash}};
   try{
-    const r=await fetch('http://localhost:3456/api/prompts',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(prompt)});
-    if(r.ok){showToast('PROMPT SAVED');closeNewPrompt();setTimeout(()=>location.reload(),500)}
+    const r=await fetch(PROMPT_API,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(prompt)});
+    if(r.ok){
+      await loadSavedPrompts();
+      closeNewPrompt();
+      render();
+      showToast('PROMPT SAVED');
+    }
     else showToast('Save failed')
   }catch{showToast('Server error')}
 }

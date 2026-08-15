@@ -24,7 +24,7 @@ mkdir "%DIST%" >nul 2>nul
 
 echo Copying app files...
 robocopy "%SRC%" "%DIST%" /E /R:1 /W:1 /NFL /NDL /NJH /NJS /NP ^
-  /XD ".git" "dist" "__pycache__" ".venv" "clipsync-bridge\data" "config" ^
+  /XD ".git" "dist" "__pycache__" ".venv" "Data" "config" ^
   /XF "build_friend_package.bat" >nul
 
 if errorlevel 8 (
@@ -34,19 +34,19 @@ if errorlevel 8 (
 
 echo Creating clean config and data folders...
 mkdir "%DIST%\config" >nul 2>nul
-mkdir "%DIST%\clipsync-bridge\data" >nul 2>nul
+mkdir "%DIST%\Data" >nul 2>nul
 
 copy /Y "%SRC%\config\settings.example.ini" "%DIST%\config\settings.example.ini" >nul
+if exist "%SRC%\config\bridge.ini" copy /Y "%SRC%\config\bridge.ini" "%DIST%\config\bridge.ini" >nul
+if exist "%SRC%\config\services.ini" copy /Y "%SRC%\config\services.ini" "%DIST%\config\services.ini" >nul
 
 > "%DIST%\config\hotkeys.ini" echo [Hotkeys]
 > "%DIST%\config\hotstrings.sav" echo ;
 > "%DIST%\config\prompts.json" echo []
 > "%DIST%\config\research_links.json" echo []
 > "%DIST%\config\storage.json" echo {}
-> "%DIST%\clipsync-bridge\data\clips.json" echo []
-> "%DIST%\clipsync-bridge\data\prompts.json" echo []
-> "%DIST%\clipsync-bridge\data\bookmarks.json" echo []
-> "%DIST%\clipsync-bridge\data\window_state.json" echo {}
+> "%DIST%\Data\bookmarks.json" echo []
+> "%DIST%\Data\window_state.json" echo {}
 
 echo Syncing latest dashboard UIs into package...
 if exist "C:\Users\lowes\Desktop\Personal dashboard\prompt_picker.html" copy /Y "C:\Users\lowes\Desktop\Personal dashboard\prompt_picker.html" "%DIST%\clipsync-bridge\prompt_picker.html" >nul
