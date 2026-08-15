@@ -1,0 +1,34 @@
+[
+  {
+    "id": "pr_summarize",
+    "name": "summarize",
+    "category": "general",
+    "template": "Summarize the following clearly and concisely:\n\n{text}",
+    "replace": false,
+    "popup": true
+  },
+  {
+    "id": "pr_fix",
+    "name": "fix",
+    "category": "writing",
+    "template": "Fix grammar, spelling and coherence. Return only the corrected text.\n\n{text}",
+    "replace": true,
+    "popup": false
+  },
+  {
+    "id": "pr_explain",
+    "name": "explain",
+    "category": "general",
+    "template": "Explain the following in plain language, no jargon:\n\n{text}",
+    "replace": false,
+    "popup": true
+  },
+  {
+    "id": "pr_bullets",
+    "name": "bullets",
+    "category": "writing",
+    "template": "Rewrite the following as a tight bulleted list. Return only the list.\n\n{text}",
+    "replace": true,
+    "popup": false
+  }
+]

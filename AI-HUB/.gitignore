@@ -1,0 +1,13 @@
+# runtime state - never committed
+data/
+logs/
+__pycache__/
+*.pyc
+.venv/
+
+# user config holds API keys; settings.example.ini is the template
+config/settings.ini
+config/hotkeys.ini
+config/hotstrings.sav
+config/sysprompts.json
+config/autoclicker.json

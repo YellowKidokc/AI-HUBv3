@@ -1,0 +1,4 @@
+fastapi>=0.110
+uvicorn>=0.27
+# optional, only for modules/yt_transcript.ahk
+youtube-transcript-api>=0.6

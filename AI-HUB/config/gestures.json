@@ -1,0 +1,29 @@
+{
+  "trigger": "MButton",
+  "threshold": 40,
+  "directions": {
+    "right": [
+      {"label": "Explorer", "target": "explorer.exe"},
+      {"label": "Terminal", "target": "wt.exe"},
+      {"label": "Edge", "target": "msedge.exe"},
+      {"label": "Notepad", "target": "notepad.exe"}
+    ],
+    "left": [
+      {"label": "Clipboard", "target": "fn:LaunchClipboardPanel"},
+      {"label": "Prompts", "target": "fn:LaunchPromptsPanel"},
+      {"label": "Links", "target": "fn:LaunchLinksPanel"},
+      {"label": "Calendar", "target": "fn:LaunchCalendarPanel"}
+    ],
+    "up": [
+      {"label": "Downloads", "target": "fn:OpenDownloads"},
+      {"label": "Desktop", "target": "fn:OpenDesktop"},
+      {"label": "AI-HUB", "target": "fn:OpenHubFolder"}
+    ],
+    "down": [
+      {"label": "Hub", "target": "fn:ToggleHub"},
+      {"label": "Pin", "target": "fn:PinActiveWindow"},
+      {"label": "SmartFix", "target": "fn:SmartFix"},
+      {"label": "Prompts", "target": "fn:ShowPromptMenu"}
+    ]
+  }
+}
