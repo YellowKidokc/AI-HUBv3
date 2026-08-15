@@ -448,7 +448,7 @@ def prompts_page() -> FileResponse:
 
 @app.get("/links")
 def links_page() -> FileResponse:
-    return FileResponse(MODULES_DIR / "research_links.html")
+    return FileResponse(MODULES_DIR / "Research" / "research_links.html")
 
 
 @app.get("/calendar")
