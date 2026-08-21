@@ -22,6 +22,7 @@ global SS_TargetX := 0
 global SS_TargetY := 0
 global SS_TargetClass := ""
 global SS_IsInjecting := false
+global SS_Initialized := true
 
 ~WheelUp::SS_AddScroll(1)
 ~WheelDown::SS_AddScroll(-1)
@@ -31,9 +32,13 @@ global SS_IsInjecting := false
 SS_AddScroll(direction) {
     global SS_WHEEL_DELTA, SS_LINES_PER_NOTCH, SS_VAccum, SS_CurrStepV, SS_IsInjecting
     global SS_TargetHwnd, SS_TargetX, SS_TargetY, SS_TargetClass, SS_SCROLL_SPEED
+    SS_EnsureInitialized()
+
     if SS_IsInjecting
         return
 
+    hwnd := 0
+    ctrlHwnd := 0
     MouseGetPos(&mx, &my, &hwnd, &ctrlHwnd, 2)
     prevSign := (SS_VAccum > 0) ? 1 : ((SS_VAccum < 0) ? -1 : 0)
     SS_TargetHwnd := ctrlHwnd ? ctrlHwnd : hwnd
@@ -53,9 +58,13 @@ SS_AddScroll(direction) {
 SS_AddHScroll(direction) {
     global SS_WHEEL_DELTA, SS_LINES_PER_NOTCH, SS_HAccum, SS_CurrStepH, SS_IsInjecting
     global SS_TargetHwnd, SS_TargetX, SS_TargetY, SS_TargetClass, SS_SCROLL_SPEED
+    SS_EnsureInitialized()
+
     if SS_IsInjecting
         return
 
+    hwnd := 0
+    ctrlHwnd := 0
     MouseGetPos(&mx, &my, &hwnd, &ctrlHwnd, 2)
     prevSign := (SS_HAccum > 0) ? 1 : ((SS_HAccum < 0) ? -1 : 0)
     SS_TargetHwnd := ctrlHwnd ? ctrlHwnd : hwnd
@@ -75,6 +84,7 @@ SS_AddHScroll(direction) {
 SS_SmoothV() {
     global SS_VAccum, SS_CurrStepV, SS_SCROLL_SPEED, SS_SCROLL_ACCEL, SS_MAX_STEP
     global SS_TargetHwnd, SS_TargetX, SS_TargetY, SS_TargetClass
+    SS_EnsureInitialized()
 
     if (SS_VAccum = 0) {
         SS_CurrStepV := SS_SCROLL_SPEED
@@ -93,6 +103,7 @@ SS_SmoothV() {
 SS_SmoothH() {
     global SS_HAccum, SS_CurrStepH, SS_SCROLL_SPEED, SS_SCROLL_ACCEL, SS_MAX_STEP
     global SS_TargetHwnd, SS_TargetX, SS_TargetY
+    SS_EnsureInitialized()
 
     if (SS_HAccum = 0) {
         SS_CurrStepH := SS_SCROLL_SPEED
@@ -124,6 +135,7 @@ SS_PostVerticalStep(step, hwnd, className, screenX, screenY) {
     static SB_LINEUP := 0
     static SB_LINEDOWN := 1
     global SS_IsInjecting
+    SS_EnsureInitialized()
 
     if !hwnd
         return
@@ -153,6 +165,33 @@ SS_PostVerticalStep(step, hwnd, className, screenX, screenY) {
         return
     }
     SetTimer(() => (SS_IsInjecting := false), -20)
+}
+
+SS_EnsureInitialized() {
+    global SS_Initialized
+    global SS_WHEEL_DELTA, SS_SCROLL_SPEED, SS_SCROLL_ACCEL, SS_MAX_STEP, SS_LINES_PER_NOTCH
+    global SS_VAccum, SS_HAccum, SS_CurrStepV, SS_CurrStepH
+    global SS_TargetHwnd, SS_TargetX, SS_TargetY, SS_TargetClass, SS_IsInjecting
+
+    if IsSet(SS_Initialized) && SS_Initialized
+        return
+
+    SS_WHEEL_DELTA := 120
+    SS_SCROLL_SPEED := 16
+    SS_SCROLL_ACCEL := 8
+    SS_MAX_STEP := 120
+    SS_LINES_PER_NOTCH := 1.0
+
+    SS_VAccum := 0
+    SS_HAccum := 0
+    SS_CurrStepV := SS_SCROLL_SPEED
+    SS_CurrStepH := SS_SCROLL_SPEED
+    SS_TargetHwnd := 0
+    SS_TargetX := 0
+    SS_TargetY := 0
+    SS_TargetClass := ""
+    SS_IsInjecting := false
+    SS_Initialized := true
 }
 
 SS_GetClassName(hwnd) {

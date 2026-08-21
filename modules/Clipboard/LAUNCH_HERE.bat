@@ -1,2 +1,3 @@
 @echo off
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0..\..\EngineRoom\engine_room.ps1" -Action clipboard
+:: Launch Clipboard panel in Edge app mode (requires sync_server.py running on :3456)
+start "" msedge --app="http://127.0.0.1:3456/clipboard3" --window-size=390,720

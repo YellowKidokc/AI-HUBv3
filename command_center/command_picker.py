@@ -36,8 +36,8 @@ class CommandPicker(tk.Tk):
     def __init__(self, commands: list[dict], context_path: Path | None):
         super().__init__()
         self.title("AI-HUB Command Center")
-        self.geometry("860x520")
-        self.minsize(720, 420)
+        self.geometry("1060x580")
+        self.minsize(860, 420)
 
         self.commands = sorted(commands, key=lambda item: (item.get("category", ""), item.get("title", "")))
         self.filtered = list(self.commands)
@@ -66,7 +66,7 @@ class CommandPicker(tk.Tk):
         self.tree.heading("category", text="Category")
         self.tree.heading("type", text="Type")
         self.tree.heading("risk", text="Risk")
-        self.tree.column("title", width=410)
+        self.tree.column("title", width=560)
         self.tree.column("category", width=150)
         self.tree.column("type", width=80, anchor=tk.CENTER)
         self.tree.column("risk", width=110, anchor=tk.CENTER)

@@ -3,7 +3,8 @@
 ; Two-column layout: Settings LEFT, Text RIGHT. CapsLock+C/P/S hotkeys. WAV save.
 ; ============================================================
 
-RegisterTab("TTS", Build_TTSTab, 200)
+if IsSet(HUB_CORE_LOADED)
+    RegisterTab("TTS", Build_TTSTab, 200)
 
 global gTTS_TextEdit  := ""
 global gTTS_VoiceDD   := ""
@@ -91,6 +92,9 @@ Build_TTSTab() {
     ; ---- RIGHT: text area (full height) ----
     g.SetFont("s9 cE0E0E0", "Segoe UI")
     gTTS_TextEdit := g.AddEdit("x480 ym+48 w590 h600 Multi VScroll Background111111 cE0E0E0")
+
+    ; Auto-load voices on startup (slight delay so GUI renders first)
+    SetTimer(TTS_LoadVoices, -800)
 }
 
 ; ---- SAPI lazy init ----
@@ -129,7 +133,23 @@ TTS_LoadVoices() {
         Loop names.Length
             gTTS_VoiceDD.Add([names[A_Index]])
         gTTS_VoiceDD.Choose(1)
-        gTTS_Status.Text := "Loaded " names.Length " voices"
+        ; Auto-select Brian Multilingual and lock speed to 6.9
+        brianIdx := 0
+        Loop names.Length {
+            if InStr(names[A_Index], "Brian") && InStr(names[A_Index], "Multilingual") {
+                brianIdx := A_Index
+                break
+            }
+        }
+        if (brianIdx > 0) {
+            gTTS_VoiceDD.Choose(brianIdx)
+            gTTS_Status.Text := "Loaded " names.Length " voices — Brian Multilingual selected"
+        } else {
+            gTTS_Status.Text := "Loaded " names.Length " voices (Brian Multilingual not found)"
+        }
+        ; Lock speed to 6.9
+        gTTS_SpdSlider.Value := 69
+        TTS_UpdateLabels()
     } catch Error as e {
         gTTS_Status.Text := "Voice load error: " e.Message
     }
@@ -202,7 +222,7 @@ TTS_Speak() {
         TTS_SetStatus("Nothing to speak - paste text first")
         return
     }
-    if (IsObject(gTTS_NormChk) && gTTS_NormChk.Value) {
+    if (IsSet(gTTS_NormChk) && IsObject(gTTS_NormChk) && gTTS_NormChk.Value) {
         TTS_SetStatus("Normalizing...")
         text := TTS_Normalize(text)
     }
@@ -286,7 +306,7 @@ TTS_SaveWAV() {
         TTS_SetStatus("Nothing to save - add text first")
         return
     }
-    if (IsObject(gTTS_NormChk) && gTTS_NormChk.Value)
+    if (IsSet(gTTS_NormChk) && IsObject(gTTS_NormChk) && gTTS_NormChk.Value)
         text := TTS_Normalize(text)
     savePath := FileSelect("S16", A_Desktop "\speech.wav", "Save WAV File", "WAV Files (*.wav)")
     if (savePath = "")
@@ -320,7 +340,7 @@ TTS_QuickSave() {
     }
 
     ; Normalize if enabled
-    if (IsObject(gTTS_NormChk) && gTTS_NormChk.Value)
+    if (IsSet(gTTS_NormChk) && IsObject(gTTS_NormChk) && gTTS_NormChk.Value)
         text := TTS_Normalize(text)
 
     ; Auto-generate filename in Downloads
@@ -361,7 +381,7 @@ CapsLock & c:: {
     }
     text := A_Clipboard
     A_Clipboard := saved
-    if (IsObject(gTTS_NormChk) && gTTS_NormChk.Value) {
+    if (IsSet(gTTS_NormChk) && IsObject(gTTS_NormChk) && gTTS_NormChk.Value) {
         TTS_SetStatus("Normalizing...")
         text := TTS_Normalize(text)
     }

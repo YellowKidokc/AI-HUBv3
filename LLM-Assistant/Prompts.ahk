@@ -2,7 +2,7 @@
 ; OpenRouter API Key
 ; ----------------------------------------------------
 
-APIKey := EnvGet("OPENROUTER_API_KEY")  ; Set OPENROUTER_API_KEY env var or paste key here
+APIKey := EnvGet("OPENROUTER_API_KEY")
 
 ; ----------------------------------------------------
 ; Prompts

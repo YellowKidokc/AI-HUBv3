@@ -21,6 +21,8 @@ class OCRReaderGUI {
     refreshOcrLanguagesButton := unset
     textGroupBox := unset
     voiceGroupBox := unset
+    ttsProviderLabel := unset
+    ttsProviderDropDown := unset
     languageLabel := unset
     ocrLanguageLabel := unset
     voiceLabel := unset
@@ -71,7 +73,7 @@ class OCRReaderGUI {
     CreateControls() {
         this.textGroupBox := this.gui.AddGroupBox("x10 y10 w480 h300", this.ocr.GetTranslation("capturedText"))
         this.textEdit := this.gui.Add("Edit", "vOCRText x20 y30 w460 h270 Multi Background1a1a1a cE0E0E0")
-        this.voiceGroupBox := this.gui.AddGroupBox("x10 y320 w480 h250", this.ocr.GetTranslation("voiceSettings"))
+        this.voiceGroupBox := this.gui.AddGroupBox("x10 y320 w480 h280", this.ocr.GetTranslation("voiceSettings"))
         this.languageLabel := this.gui.AddText("x20 y340 w100", this.ocr.GetTranslation("language"))
         this.guiLanguageDropDown := this.gui.AddDropDownList("x120 y338 w150 vSelectedGUILanguage",
             [this.ocr.GetTranslation("english"), this.ocr.GetTranslation("arabic")])
@@ -82,29 +84,33 @@ class OCRReaderGUI {
         this.refreshOcrLanguagesButton.OnEvent("Click", this.HandleRefreshOCRLanguages.Bind(this))
         this.ocr.UpdateOCRLanguageDropdown(this)
         this.ocrLanguageDropDown.OnEvent("Change", (*) => this.ocr.SetOCRLanguage(this))
-        this.voiceLabel := this.gui.AddText("x20 y370 w100", this.ocr.GetTranslation("voice"))
+        this.ttsProviderLabel := this.gui.AddText("x20 y370 w100", this.ocr.GetTranslation("ttsProvider"))
+        this.ttsProviderDropDown := this.gui.AddDropDownList("x120 y368 w150 vSelectedTTSProvider", SpeechHandler.GetProviderList())
+        this.ttsProviderDropDown.OnEvent("Change", (*) => this.ocr.SetTTSProvider(this))
+        this.voiceLabel := this.gui.AddText("x20 y400 w100", this.ocr.GetTranslation("voice"))
         this.voiceSearchButton := this.gui.Add("Button", "x+0 y368 w25 h25", "🔍")
         this.voiceSearchButton.OnEvent("Click", this.OpenVoiceSearch.Bind(this))
-        this.voiceDropDown := this.gui.AddDropDownList("x+2 y368 w332 vSelectedVoice", SpeechHandler.GetVoiceList())
-        this.volumeLabel := this.gui.AddText("x20 y400 w100", this.ocr.GetTranslation("volume"))
-        this.volumeSlider := this.gui.AddSlider("x120 y398 w300 vVolume Range0-100")
-        this.volumeValueLabel := this.gui.AddEdit("x425 y398 w35 h21 Background1a1a1a cE0E0E0", "100")
+        this.voiceSearchButton.Move(120, 398)
+        this.voiceDropDown := this.gui.AddDropDownList("x+2 y398 w332 vSelectedVoice", SpeechHandler.GetVoiceList())
+        this.volumeLabel := this.gui.AddText("x20 y430 w100", this.ocr.GetTranslation("volume"))
+        this.volumeSlider := this.gui.AddSlider("x120 y428 w300 vVolume Range0-100")
+        this.volumeValueLabel := this.gui.AddEdit("x425 y428 w35 h21 Background1a1a1a cE0E0E0", "100")
         this.volumeSlider.OnEvent("Change", this.UpdateVolumeLabel.Bind(this))
         this.volumeValueLabel.OnEvent("Change", this.OnVolumeValueChange.Bind(this))
-        this.speedLabel := this.gui.AddText("x20 y430 w100", this.ocr.GetTranslation("speed"))
-        this.speedSlider := this.gui.AddSlider("x120 y428 w300 vSpeed Range20-80", 50)
-        this.speedValueLabel := this.gui.AddEdit("x425 y428 w35 h21 Background1a1a1a cE0E0E0", "5.0")
+        this.speedLabel := this.gui.AddText("x20 y460 w100", this.ocr.GetTranslation("speed"))
+        this.speedSlider := this.gui.AddSlider("x120 y458 w300 vSpeed Range20-80", 50)
+        this.speedValueLabel := this.gui.AddEdit("x425 y458 w35 h21 Background1a1a1a cE0E0E0", "5.0")
         this.speedSlider.OnEvent("Change", this.UpdateSpeedLabel.Bind(this))
         this.speedValueLabel.OnEvent("Change", this.OnSpeedValueChange.Bind(this))
-        this.pitchLabel := this.gui.AddText("x20 y460 w100", this.ocr.GetTranslation("pitch"))
-        this.pitchSlider := this.gui.AddSlider("x120 y458 w300 vPitch Range1-10")
-        this.pitchValueLabel := this.gui.AddEdit("x425 y458 w35 h21 Background1a1a1a cE0E0E0", "5")
+        this.pitchLabel := this.gui.AddText("x20 y490 w100", this.ocr.GetTranslation("pitch"))
+        this.pitchSlider := this.gui.AddSlider("x120 y488 w300 vPitch Range1-10")
+        this.pitchValueLabel := this.gui.AddEdit("x425 y488 w35 h21 Background1a1a1a cE0E0E0", "5")
         this.pitchSlider.OnEvent("Change", this.UpdatePitchLabel.Bind(this))
         this.pitchValueLabel.OnEvent("Change", this.OnPitchValueChange.Bind(this))
-        this.playButton := this.gui.AddButton("x20 y490 w150 h25", this.ocr.GetTranslation("speak"))
-        this.pauseButton := this.gui.AddButton("x180 y490 w150 h25", this.ocr.GetTranslation("pause"))
-        this.stopButton := this.gui.AddButton("x340 y490 w150 h25", this.ocr.GetTranslation("stop"))
-        this.overlayCheckbox := this.gui.AddCheckbox("x20 y525 w460 h25", this.ocr.GetTranslation("showOverlays"))
+        this.playButton := this.gui.AddButton("x20 y520 w150 h25", this.ocr.GetTranslation("speak"))
+        this.pauseButton := this.gui.AddButton("x180 y520 w150 h25", this.ocr.GetTranslation("pause"))
+        this.stopButton := this.gui.AddButton("x340 y520 w150 h25", this.ocr.GetTranslation("stop"))
+        this.overlayCheckbox := this.gui.AddCheckbox("x20 y555 w460 h25", this.ocr.GetTranslation("showOverlays"))
         this.overlayCheckbox.Value := 1
         this.overlayCheckbox.OnEvent("Click", (*) => this.ocr.ToggleOverlays(this))
         this.statusBar := this.gui.AddStatusBar(, this.ocr.GetTranslation("ready"))
@@ -116,6 +122,7 @@ class OCRReaderGUI {
         this.voiceGroupBox.Text := this.ocr.GetTranslation("voiceSettings")
         this.languageLabel.Text := this.ocr.GetTranslation("language")
         this.ocrLanguageLabel.Text := this.ocr.GetTranslation("ocrLanguage")
+        this.ttsProviderLabel.Text := this.ocr.GetTranslation("ttsProvider")
         this.voiceLabel.Text := this.ocr.GetTranslation("voice")
         this.volumeLabel.Text := this.ocr.GetTranslation("volume")
         this.speedLabel.Text := this.ocr.GetTranslation("speed")
@@ -158,7 +165,7 @@ class OCRReaderGUI {
     }
 
     Show() {
-        this.gui.Show("w500 h590")
+        this.gui.Show("w500 h620")
     }
 
     GuiClose(*) {
@@ -404,6 +411,7 @@ class OCRReaderGUI {
 
     ResetToDefaults(*) {
         this.voiceDropDown.Value := 1
+        this.ttsProviderDropDown.Value := 1
         this.volumeSlider.Value := 100
         this.speedSlider.Value := 50
         this.pitchSlider.Value := 5

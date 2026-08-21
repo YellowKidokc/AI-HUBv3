@@ -86,7 +86,9 @@ Log(message) {
         PostClip(txt, "hotkey")
 }
 
-Loop {
-    Sleep(POLL_MS)
-    PollClipboard()
-}
+; Poll via timer — MUST NOT use a blocking Loop here.
+; This file is #included by modules\manifest.ahk; a top-level infinite
+; loop blocks AI-HUB's auto-execute thread and Hub_Boot() never runs
+; (no GUI, no tray). Timer preserves polling in both standalone and
+; included modes.
+SetTimer(PollClipboard, POLL_MS)

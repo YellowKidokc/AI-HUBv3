@@ -1,2 +1,3 @@
 @echo off
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0..\..\EngineRoom\engine_room.ps1" -Action theophysics
+:: Launch Theophysics Dashboard as standalone HTML in Edge app mode
+start "" msedge --app="file:///%~dp0Theophysics structural intelligent dashboard.html" --window-size=900,750

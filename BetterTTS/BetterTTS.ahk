@@ -24,6 +24,7 @@ class BetterTTS {
     static box := Rectangle_creator()
     static guiLanguage := "eng"
     static ocrLanguage := "en-US"
+    static ttsProvider := "Windows"
     static isPaused := false
     static installedOCRLanguages := Map()
     static ocrLanguageNames := Map()
@@ -148,7 +149,18 @@ class BetterTTS {
     )
 
     static GetTranslation(key) {
-        return this.translations[this.guiLanguage][key]
+        fallback := Map(
+            "ttsProvider", "Service:",
+            "speechError", "Speech error: ",
+            "ttsProviderSet", "TTS service set to: "
+        )
+        try {
+            if (this.translations.Has(this.guiLanguage) && this.translations[this.guiLanguage].Has(key))
+                return this.translations[this.guiLanguage][key]
+        }
+        if (fallback.Has(key))
+            return fallback[key]
+        return key
     }
 
     static ReverseArabicWords(text) {
@@ -280,9 +292,13 @@ class BetterTTS {
         gui.playButton.Enabled := false
         gui.DisplayText(this.GetTranslation("speaking"))
         textToSpeak := this.cleanTextEnabled ? this.CleanText(gui.textEdit.Value) : gui.textEdit.Value
-        SpeechHandler.SpeakText(textToSpeak, gui.voiceDropDown.Value - 1,
-                           gui.volumeSlider.Value, gui.speedSlider.Value,
-                           gui.pitchSlider.Value)
+        try {
+            SpeechHandler.SpeakText(textToSpeak, gui.voiceDropDown.Value - 1,
+                               gui.volumeSlider.Value, gui.speedSlider.Value,
+                               gui.pitchSlider.Value, this.ttsProvider)
+        } catch as err {
+            gui.DisplayText(this.GetTranslation("speechError") err.Message)
+        }
         gui.playButton.Enabled := true
         Highlighter.Highlight()
     }
@@ -313,6 +329,7 @@ class BetterTTS {
             IniWrite(this.cleanTextEnabled, this.settingsFile, "Settings", "CleanText")
             IniWrite(this.guiLanguage, this.settingsFile, "Settings", "GUILanguage")
             IniWrite(this.ocrLanguage, this.settingsFile, "Settings", "OCRLanguage")
+            IniWrite(this.ttsProvider, this.settingsFile, "Settings", "TTSProvider")
             IniWrite(this.showOverlays, this.settingsFile, "Settings", "ShowOverlays")
             languageCodes := []
             for code, name in this.installedOCRLanguages
@@ -338,8 +355,10 @@ class BetterTTS {
             this.cleanTextEnabled := IniRead(this.settingsFile, "Settings", "CleanText", "1")
             this.guiLanguage := IniRead(this.settingsFile, "Settings", "GUILanguage", "eng")
             this.ocrLanguage := IniRead(this.settingsFile, "Settings", "OCRLanguage", "en-US")
+            this.ttsProvider := IniRead(this.settingsFile, "Settings", "TTSProvider", "Windows")
             this.showOverlays := IniRead(this.settingsFile, "Settings", "ShowOverlays", "1")
             gui.guiLanguageDropDown.Value := (this.guiLanguage = "eng") ? 1 : 2
+            gui.ttsProviderDropDown.Value := this.GetTTSProviderIndex(this.ttsProvider)
             gui.overlayCheckbox.Value := this.showOverlays
             persistedLanguages := IniRead(this.settingsFile, "Settings", "PersistedOCRLanguages", "en-US")
             this.installedOCRLanguages.Clear()
@@ -364,8 +383,10 @@ class BetterTTS {
             this.cleanTextEnabled := true
             this.guiLanguage := "eng"
             this.ocrLanguage := "en-US"
+            this.ttsProvider := "Windows"
             this.showOverlays := false
             gui.guiLanguageDropDown.Value := 1
+            gui.ttsProviderDropDown.Value := 1
             gui.overlayCheckbox.Value := 0
             this.installedOCRLanguages.Clear()
             this.ocrLanguageNames.Clear()
@@ -462,6 +483,24 @@ class BetterTTS {
         }
     }
 
+    static SetTTSProvider(gui) {
+        providers := SpeechHandler.GetProviderList()
+        selectedIndex := gui.ttsProviderDropDown.Value
+        if (selectedIndex < 1 || selectedIndex > providers.Length)
+            selectedIndex := 1
+        this.ttsProvider := providers[selectedIndex]
+        gui.DisplayText(this.GetTranslation("ttsProviderSet") this.ttsProvider)
+    }
+
+    static GetTTSProviderIndex(provider) {
+        providers := SpeechHandler.GetProviderList()
+        for index, name in providers {
+            if (name = provider)
+                return index
+        }
+        return 1
+    }
+
     static ResetToDefaults(gui) {
         gui.voiceDropDown.Value := 1
         gui.volumeSlider.Value := 100
@@ -473,6 +512,8 @@ class BetterTTS {
         this.showOverlays := true
         this.guiLanguage := "eng"
         this.ocrLanguage := "en-US"
+        this.ttsProvider := "Windows"
+        gui.ttsProviderDropDown.Value := 1
         if (this.installedOCRLanguages.Count > 0) {
             gui.ocrLanguageDropDown.Value := 1
             counter := 1

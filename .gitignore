@@ -7,6 +7,8 @@ config/settings.ini
 config/storage.json
 config/hotkeys.ini
 config/hotstrings.sav
+config/integrations.ini
+ahk_mcp_config.json
 
 # Server runtime data (user's actual clips/bookmarks/prompts)
 clipsync-bridge/data/*.json
@@ -57,3 +59,12 @@ Desktop.ini
 *~
 .vscode/
 .idea/
+
+# Companion integration runtime and local credentials
+integrations/AlwaysOnTop/settings.ini
+integrations/ExtraClipboard/logs/
+integrations/LLM-AutoHotkey-Assistant/llm_api_key.local.txt
+
+# Local File Intelligence metadata and generated application binaries
+*.fisnote
+*.exe

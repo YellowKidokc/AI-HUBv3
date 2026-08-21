@@ -3,7 +3,7 @@ setlocal EnableExtensions
 
 set "ROOT=%~dp0"
 set "SCRIPT=%ROOT%YT-Transcript.ahk"
-set "TOOL=D:\GitHub\youtube-research-tool\youtube-research-tool.bat"
+set "TOOL=D:\GitHub\yt-bulk-subtitles-downloader\YTBSD_MENU.bat"
 
 echo YouTube Transcript / Research GUI
 echo =================================
@@ -17,10 +17,10 @@ if not exist "%SCRIPT%" (
 )
 
 if not exist "%TOOL%" (
-  echo Missing youtube-research-tool launcher:
+  echo Missing YT bulk subtitles downloader menu:
   echo %TOOL%
   echo.
-  echo Run setup in D:\GitHub\youtube-research-tool first.
+  echo Run setup in D:\GitHub\yt-bulk-subtitles-downloader first.
   pause
   exit /b 1
 )

@@ -4,16 +4,20 @@ Port 3456 - Local backend for clipboard3.html, prompt picker, research links, an
 """
 from __future__ import annotations
 
+import configparser
 import json
 import os
 import sqlite3
 import subprocess
 import threading
+import time
 import uuid
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Optional
+import urllib.error
+import urllib.request
 
 import uvicorn
 from fastapi import FastAPI, HTTPException, Response
@@ -23,11 +27,14 @@ from fastapi.staticfiles import StaticFiles
 
 
 PORT = 3456
+MAX_CLIP_LIST_LIMIT = 250
 BASE = Path(__file__).parent
 DATA_DIR = BASE / "Data"
 CONFIG_DIR = BASE / "config"
 MODULES_DIR = BASE / "modules"
 DB_PATH = DATA_DIR / "clipboard.db"
+CLIPBOARD_BACKUP_DIR = MODULES_DIR / "Clipboard" / "backups"
+CLIPBOARD_BACKUP_STATE = DATA_DIR / "clipboard_backup_state.json"
 PROMPTS_FILE = CONFIG_DIR / "prompts.json"
 WINDOW_STATE_FILE = DATA_DIR / "window_state.json"
 
@@ -44,11 +51,27 @@ CONFIG_DIR.mkdir(parents=True, exist_ok=True)
 
 LOCK = threading.Lock()
 WATCHER_THREAD: Optional[threading.Thread] = None
+BACKUP_THREAD: Optional[threading.Thread] = None
+
+
+def clipboard_watch_enabled() -> bool:
+    """Optional OS clipboard poller. Off by default so Ditto/ExtraClipboard
+    and normal Ctrl+C/V are not fighting OpenClipboard."""
+    try:
+        bridge = configparser.ConfigParser()
+        bridge.read(CONFIG_DIR / "bridge.ini", encoding="utf-8")
+        raw = bridge.get("clipboard", "watch_enabled", fallback="0").strip().lower()
+        return raw in {"1", "true", "yes", "on"}
+    except Exception:
+        return False
 
 
 def start_clipboard_watch_thread() -> None:
     global WATCHER_THREAD
     if WATCHER_THREAD and WATCHER_THREAD.is_alive():
+        return
+    if not clipboard_watch_enabled():
+        print("Clipboard watcher disabled (bridge.ini watch_enabled=0)")
         return
     try:
         import clipboard_watch
@@ -63,10 +86,78 @@ def start_clipboard_watch_thread() -> None:
     except Exception as exc:
         print(f"Clipboard watcher failed to start: {exc}")
 
+
+def start_clipboard_backup_thread() -> None:
+    global BACKUP_THREAD
+    if BACKUP_THREAD and BACKUP_THREAD.is_alive():
+        return
+    BACKUP_THREAD = threading.Thread(
+        target=clipboard_backup_loop,
+        name="clipboard-daily-backup",
+        daemon=True,
+    )
+    BACKUP_THREAD.start()
+    print("Clipboard daily backup thread started")
+
+
+def clipboard_backup_loop() -> None:
+    run_daily_clipboard_backup()
+    while True:
+        time.sleep(3600)
+        run_daily_clipboard_backup()
+
+
+def run_daily_clipboard_backup(force: bool = False) -> dict[str, Any]:
+    today = datetime.now().strftime("%Y-%m-%d")
+    state = load_json_file(CLIPBOARD_BACKUP_STATE, {})
+    if not force and state.get("last_backup_date") == today:
+        return {"ok": True, "skipped": True, "date": today, "reason": "already backed up today"}
+
+    backup_dir = CLIPBOARD_BACKUP_DIR / today
+    backup_dir.mkdir(parents=True, exist_ok=True)
+    db_backup_path = backup_dir / "clipboard.db"
+    json_backup_path = backup_dir / "clipboard.json"
+    manifest_path = backup_dir / "manifest.json"
+
+    with LOCK:
+        DB.commit()
+        dest = sqlite3.connect(str(db_backup_path))
+        try:
+            DB.backup(dest)
+        finally:
+            dest.close()
+
+        rows = DB.execute(
+            "SELECT * FROM clips ORDER BY created_at DESC"
+        ).fetchall()
+        clips = [row_to_dict(row) for row in rows]
+
+    payload = {
+        "kind": "pof2828_clipboard_daily_backup",
+        "exported_at": datetime.now(UTC).isoformat(),
+        "source_db": str(DB_PATH),
+        "clip_count": len(clips),
+        "clips": clips,
+    }
+    json_backup_path.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
+
+    manifest = {
+        "date": today,
+        "created_at": datetime.now(UTC).isoformat(),
+        "source_db": str(DB_PATH),
+        "database_backup": str(db_backup_path),
+        "json_backup": str(json_backup_path),
+        "clip_count": len(clips),
+    }
+    manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+    save_json_file(CLIPBOARD_BACKUP_STATE, {"last_backup_date": today, "last_backup_at": manifest["created_at"]})
+    return {"ok": True, "skipped": False, **manifest}
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     init_db()
     start_clipboard_watch_thread()
+    start_clipboard_backup_thread()
     yield
 
 
@@ -150,6 +241,26 @@ def load_window_state() -> dict:
 
 def save_window_state(state: dict) -> None:
     save_json_file(WINDOW_STATE_FILE, state)
+
+
+def panel_key_from_title(title: str) -> str:
+    normalized = (title or "").lower()
+    if "clipboard" in normalized:
+        return "clipboard"
+    if "prompt" in normalized:
+        return "prompts"
+    if "research" in normalized or "links" in normalized:
+        return "links"
+    if "calendar" in normalized:
+        return "calendar"
+    key = "".join(ch if ch.isalnum() else "_" for ch in normalized).strip("_")
+    return key or "panel"
+
+
+def save_panel_state_file(panel_key: str, panel_state: dict) -> None:
+    path = DATA_DIR / f"panel_state_{panel_key}.json"
+    payload = {"panel": panel_key, **panel_state}
+    save_json_file(path, payload)
 
 
 def load_prompts() -> list[dict]:
@@ -383,21 +494,30 @@ def api_status() -> dict:
     }
 
 
+@app.post("/api/clipboard/backup")
+def api_clipboard_backup() -> dict:
+    return run_daily_clipboard_backup(force=True)
+
+
 @app.get("/status")
 def status_page() -> FileResponse:
-    return FileResponse(MODULES_DIR / "Theophysics" / "status.html")
+    return FileResponse(MODULES_DIR / "status.html")
 
 
 @app.get("/clipboard")
 @app.get("/clipboard3")
 def clipboard_page() -> FileResponse:
-    return FileResponse(MODULES_DIR / "Clipboard" / "clipboard_the_one.html")
+    return FileResponse(MODULES_DIR / "clipboard3.html")
+
+
+@app.get("/clipboard-old")
+def clipboard_old_page() -> FileResponse:
+    return FileResponse(MODULES_DIR / "clipboard_the_one.html")
 
 
 @app.get("/clipboard2")
 def clipboard2_page() -> FileResponse:
-    # clipboard2 was removed during cleanup; redirect to main clipboard
-    return FileResponse(MODULES_DIR / "Clipboard" / "clipboard_the_one.html")
+    return FileResponse(MODULES_DIR / "clipboard2.html")
 
 
 # ── AHK slot cache: one plain .txt per slot so AutoHotkey reads it with no JSON.
@@ -426,6 +546,50 @@ def api_slots_refresh() -> dict:
     return {"written": write_slot_cache(), "dir": str(SLOT_CACHE_DIR)}
 
 
+@app.post("/api/slots/assign")
+def api_slot_assign(payload: dict[str, Any]) -> dict:
+    """Assign clipboard content to a slot (1-75). Clears any previous holder of that slot."""
+    body = get_body(payload)
+    try:
+        slot = int(body.get("slot", 0))
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=400, detail="slot must be an integer")
+    if not 1 <= slot <= 75:
+        raise HTTPException(status_code=400, detail="slot must be 1-75")
+    content = body.get("content", "")
+    if not str(content).strip():
+        raise HTTPException(status_code=400, detail="content required")
+    title = body.get("title") or content.strip().splitlines()[0][:80]
+    now = datetime.now(UTC).isoformat().replace("+00:00", "Z")
+    cid = new_id("c")
+    with LOCK:
+        DB.execute("UPDATE clips SET slot=NULL, updated_at=? WHERE slot=?", (now, slot))
+        DB.execute(
+            "INSERT INTO clips (id,content,title,category,slot,tags,ts,created_at,updated_at) "
+            "VALUES (?,?,?,?,?,?,?,?,?)",
+            (cid, content, title, "clipboard", slot, json.dumps(["slot"]), now, now, now),
+        )
+        DB.commit()
+    write_slot_cache()
+    return {"id": cid, "slot": slot}
+
+
+@app.post("/api/slots/clear")
+def api_slot_clear(payload: dict[str, Any]) -> dict:
+    """Detach whatever clip currently holds this slot (keeps the clip in history)."""
+    body = get_body(payload)
+    try:
+        slot = int(body.get("slot", 0))
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=400, detail="slot must be an integer")
+    now = datetime.now(UTC).isoformat().replace("+00:00", "Z")
+    with LOCK:
+        DB.execute("UPDATE clips SET slot=NULL, updated_at=? WHERE slot=?", (now, slot))
+        DB.commit()
+    write_slot_cache()
+    return {"cleared": slot}
+
+
 # ── PWA: makes the clipboard installable as an app (manifest + service worker).
 @app.get("/manifest.webmanifest")
 def pwa_manifest() -> FileResponse:
@@ -443,17 +607,17 @@ def pwa_icon() -> FileResponse:
 
 @app.get("/prompts")
 def prompts_page() -> FileResponse:
-    return FileResponse(MODULES_DIR / "Prompts" / "prompt_picker.html")
+    return FileResponse(MODULES_DIR / "prompt_picker.html")
 
 
 @app.get("/links")
 def links_page() -> FileResponse:
-    return FileResponse(MODULES_DIR / "Research" / "research_links.html")
+    return FileResponse(MODULES_DIR / "research_links.html")
 
 
 @app.get("/calendar")
 def calendar_page() -> FileResponse:
-    return FileResponse(MODULES_DIR / "Time" / "task-calendar.html")
+    return FileResponse(MODULES_DIR / "task-calendar.html")
 
 
 @app.get("/fis")
@@ -471,10 +635,11 @@ def fis_walkthrough_page() -> FileResponse:
 
 @app.get("/api/clips")
 def api_get_clips(limit: int = 500) -> list[dict]:
+    safe_limit = min(max(limit, 1), MAX_CLIP_LIST_LIMIT)
     with LOCK:
         rows = DB.execute(
-            "SELECT * FROM clips ORDER BY COALESCE(updated_at, created_at) DESC, created_at DESC LIMIT ?",
-            (min(max(limit, 1), 5000),),
+            "SELECT * FROM clips ORDER BY created_at DESC LIMIT ?",
+            (safe_limit,),
         ).fetchall()
     return [row_to_dict(r) for r in rows]
 
@@ -643,8 +808,79 @@ def api_delete_prompt(prompt_id: str) -> Response:
     return Response(status_code=204)
 
 
+# ------------------------------------------------------------------
+# AI REWRITE  (DeepSeek — OpenAI-compatible chat completions)
+# POST /api/rewrite  {text, style, mode?}  ->  {result}
+# ------------------------------------------------------------------
+DEEPSEEK_URL = "https://api.deepseek.com/chat/completions"
+
+
+def _deepseek_chat(system: str, user: str) -> str:
+    api_key = os.environ.get("DEEPSEEK_API_KEY", "").strip()
+    if not api_key:
+        raise HTTPException(status_code=400, detail="DEEPSEEK_API_KEY is not set")
+    model = os.environ.get("DEEPSEEK_MODEL", "").strip() or "deepseek-v4-flash"
+    payload = json.dumps({
+        "model": model,
+        "temperature": 0.8,
+        "max_tokens": 4000,
+        "messages": [
+            {"role": "system", "content": system},
+            {"role": "user", "content": user},
+        ],
+    }).encode("utf-8")
+    req = urllib.request.Request(
+        DEEPSEEK_URL,
+        data=payload,
+        headers={
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {api_key}",
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=120) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        detail = exc.read().decode("utf-8", "replace")[:500]
+        raise HTTPException(status_code=502, detail=f"DeepSeek {exc.code}: {detail}") from exc
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=502, detail=f"DeepSeek request failed: {exc}") from exc
+    try:
+        return data["choices"][0]["message"]["content"].strip()
+    except (KeyError, IndexError) as exc:
+        raise HTTPException(status_code=502, detail="Unexpected DeepSeek response") from exc
+
+
+@app.post("/api/rewrite")
+def api_rewrite(payload: dict[str, Any]) -> JSONResponse:
+    body = get_body(payload)
+    text = (body.get("text") or "").strip()
+    style = (body.get("style") or "").strip()
+    if not text:
+        raise HTTPException(status_code=400, detail="No text provided")
+    system = (
+        "You are a master prose stylist. You rewrite the user's text so it embodies "
+        "the requested writing technique. Preserve the meaning and the facts, keep the "
+        "author's core content, and match the technique precisely. Return ONLY the "
+        "rewritten text with no preamble, no explanation, and no quotation marks around it."
+    )
+    user = (
+        f"WRITING TECHNIQUE TO APPLY:\n{style}\n\n"
+        f"----- TEXT TO REWRITE -----\n{text}"
+        if style else text
+    )
+    result = _deepseek_chat(system, user)
+    return JSONResponse({"result": result})
+
+
 @app.get("/api/window-state")
 def api_window_state() -> dict:
+    return load_window_state()
+
+
+@app.get("/window-state")
+def window_state() -> dict:
     return load_window_state()
 
 
@@ -652,6 +888,12 @@ def api_window_state() -> dict:
 def api_window_pin(payload: dict[str, Any]) -> dict:
     state = load_window_state()
     state["pin"] = payload
+    title = str(payload.get("title", ""))
+    panel_key = panel_key_from_title(title)
+    panels = state.setdefault("panels", {})
+    panel_state = panels.setdefault(panel_key, {})
+    panel_state["pin"] = payload
+    save_panel_state_file(panel_key, panel_state)
     save_window_state(state)
     return {"ok": True}
 
@@ -660,6 +902,12 @@ def api_window_pin(payload: dict[str, Any]) -> dict:
 def api_window_position(payload: dict[str, Any]) -> dict:
     state = load_window_state()
     state["position"] = payload
+    title = str(payload.get("title", ""))
+    panel_key = panel_key_from_title(title)
+    panels = state.setdefault("panels", {})
+    panel_state = panels.setdefault(panel_key, {})
+    panel_state["position"] = payload
+    save_panel_state_file(panel_key, panel_state)
     save_window_state(state)
     return {"ok": True}
 

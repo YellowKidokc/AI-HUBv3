@@ -13,7 +13,8 @@
 #Requires AutoHotkey v2.0+
 
 ; ---- Register tab ----
-RegisterTab("Auto-Clicker", Build_AutoClickerTab, 55)
+if IsSet(HUB_CORE_LOADED)
+    RegisterTab("Auto-Clicker", Build_AutoClickerTab, 55)
 
 ; ---- Module State ----
 global acSlots := []       ; Array of slot objects
@@ -44,6 +45,7 @@ InitSlots()
 
 Build_AutoClickerTab() {
     global gShell, acControls, acSlots, DARK_TEXT, INPUT_BG
+    global ApplyDarkTheme, ApplyInputTheme, ApplyDarkListView
 
     gShell.gui.SetFont("s11 c" DARK_TEXT, "Segoe UI")
     gShell.gui.AddText("xm+15 ym+45", "Auto-Clicker — 5 Slots")

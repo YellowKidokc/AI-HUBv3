@@ -1,6 +1,7 @@
 $ErrorActionPreference = "Stop"
 
-$Root = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
+# Always use the authoritative D-drive installation — one server, one database.
+$Root   = "D:\DONT TOUCH BOOT UP\AHK"
 $Server = Join-Path $Root "sync_server.py"
 $LogDir = Join-Path $Root "logs"
 $LogFile = Join-Path $LogDir "fastapi.log"

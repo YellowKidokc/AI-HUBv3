@@ -1,4 +1,4 @@
-; YT-Transcript.ahk - AutoHotkey v1 watcher/GUI for youtube-research-tool
+; YT-Transcript.ahk - AutoHotkey v1 watcher/GUI for YouTube capture
 ; Hotkeys:
 ;   Shift+F4 = detect current browser URL now
 ;   Shift+F5 = open control panel
@@ -9,12 +9,13 @@
 SetBatchLines, -1
 SendMode, Input
 
-ToolRoot := "D:\GitHub\youtube-research-tool"
-ToolBat := ToolRoot . "\youtube-research-tool.bat"
+ToolRoot := "D:\GitHub\yt-bulk-subtitles-downloader"
+ToolMenu := ToolRoot . "\YTBSD_MENU.bat"
+CaptureScript := A_ScriptDir . "\yt_capture_url.ps1"
 EnvGet, UserProfileDir, USERPROFILE
 if (UserProfileDir = "")
     UserProfileDir := A_Desktop
-OutputDir := UserProfileDir . "\yt_transcripts"
+OutputDir := UserProfileDir . "\yt_captures"
 LogDir := A_ScriptDir . "\logs"
 SeenVideos := "|"
 LastCheckedTitle := ""
@@ -81,14 +82,14 @@ ShowPanel:
     Gui, Panel:Destroy
     Gui, Panel:+AlwaysOnTop
     Gui, Panel:Font, s10, Segoe UI
-    Gui, Panel:Add, Text, w520, Open a YouTube video in Chrome/Edge/Brave/Firefox. This watcher will ask what to do when it sees a video URL.
-    Gui, Panel:Add, Text, w520 c555555, Shift+F4 detects the current tab now. Shift+F5 opens this panel.
-    Gui, Panel:Add, Text, w520, Tool: %ToolBat%
+    Gui, Panel:Add, Text, w520, Open a YouTube video in Chrome/Edge/Brave/Firefox. This watcher scans the active browser tab and asks what to do when it finds a video URL.
+    Gui, Panel:Add, Text, w520 c555555, No typing needed. Shift+F4 scans the current tab now. Shift+F5 opens this panel.
+    Gui, Panel:Add, Text, w520, Tool: %ToolRoot%
     Gui, Panel:Add, Text, w520, Output: %OutputDir%
     Gui, Panel:Add, Button, w160 gManualDetect, Detect Now
     Gui, Panel:Add, Button, x+8 w160 gOpenOutputFolder, Open Output
-    Gui, Panel:Add, Button, x+8 w160 gTroubleshootTool, Troubleshoot
-    Gui, Panel:Add, Button, xm w160 gUpdateTool, Update Tool
+    Gui, Panel:Add, Button, x+8 w160 gOpenBulkMenu, Bulk Menu
+    Gui, Panel:Add, Button, xm w160 gTroubleshootTool, Troubleshoot
     Gui, Panel:Add, Button, x+8 w160 gOpenToolFolder, Open Tool Folder
     Gui, Panel:Add, Button, x+8 w160 gHidePanel, Hide
     Gui, Panel:Show, AutoSize x40 y80, YouTube Research Tool
@@ -99,34 +100,42 @@ ShowVideoPrompt:
     Gui, Prompt:Destroy
     Gui, Prompt:+AlwaysOnTop +ToolWindow
     Gui, Prompt:Font, s10, Segoe UI
-    Gui, Prompt:Add, Text, w560, I found a YouTube video. What do you want to do?
+    Gui, Prompt:Add, Text, w560, I scanned the active browser tab and found this YouTube video. If this is right, choose what to do.
     Gui, Prompt:Add, Edit, w560 r3 ReadOnly, %CurrentUrl%
     Gui, Prompt:Add, Text, w560 c555555, Video ID: %video%
-    Gui, Prompt:Add, Button, w170 gRunTranscript, Transcript
-    Gui, Prompt:Add, Button, x+8 w170 gRunResearch, Light Research
-    Gui, Prompt:Add, Button, x+8 w170 gRunDeepResearch, Claims / Deep
+    Gui, Prompt:Add, Button, w170 gRunSubtitles, Subtitles
+    Gui, Prompt:Add, Button, x+8 w170 gRunAudio, Audio
+    Gui, Prompt:Add, Button, x+8 w170 gRunVideo, Video
+    Gui, Prompt:Add, Button, xm w170 gRunAll, All
+    Gui, Prompt:Add, Button, x+8 w170 gOpenBulkMenu, Bulk Menu
     Gui, Prompt:Add, Button, xm w170 gOpenOutputFolder, Open Output
     Gui, Prompt:Add, Button, x+8 w170 gClosePrompt, Not This One
     Gui, Prompt:Add, Button, x+8 w170 gPauseWatcher, Stop Asking
     Gui, Prompt:Show, AutoSize x80 y120, YouTube Detected
 return
 
-RunTranscript:
+RunSubtitles:
     url := CurrentUrl
     Gui, Prompt:Destroy
-    RunForUrl("transcript", url)
+    RunForUrl("Subtitles", url)
 return
 
-RunResearch:
+RunAudio:
     url := CurrentUrl
     Gui, Prompt:Destroy
-    RunForUrl("research", url)
+    RunForUrl("Audio", url)
 return
 
-RunDeepResearch:
+RunVideo:
     url := CurrentUrl
     Gui, Prompt:Destroy
-    RunForUrl("deep-research", url)
+    RunForUrl("Video", url)
+return
+
+RunAll:
+    url := CurrentUrl
+    Gui, Prompt:Destroy
+    RunForUrl("All", url)
 return
 
 ClosePrompt:
@@ -140,11 +149,11 @@ PauseWatcher:
 return
 
 TroubleshootTool:
-    RunTool("troubleshoot")
+    RunCapture("Troubleshoot", "")
 return
 
-UpdateTool:
-    RunTool("update")
+OpenBulkMenu:
+    RunCapture("Menu", "")
 return
 
 OpenToolFolder:
@@ -175,23 +184,25 @@ PromptGuiEscape:
 return
 
 RunForUrl(mode, url) {
-    if (mode = "transcript")
-        args := "transcript """ . url . """ --clean --timestamps"
-    else
-        args := mode . " """ . url . """"
-
-    MsgBox, 64, YouTube Research Tool, A command window will open now and walk through the work.`n`nMode: %mode%`n`nLeave that window open until it finishes.
-    RunTool(args)
+    MsgBox, 64, YouTube Capture, A command window will open now and run the capture.`n`nMode: %mode%`n`nLeave that window open until it finishes.
+    RunCapture(mode, url)
 }
 
-RunTool(args) {
-    global ToolRoot, ToolBat
-    if (!FileExist(ToolBat)) {
-        MsgBox, 16, YouTube Research Tool, Missing tool launcher:`n%ToolBat%`n`nRun setup in D:\GitHub\youtube-research-tool first.
+RunCapture(mode, url) {
+    global ToolRoot, CaptureScript
+    if (!FileExist(CaptureScript)) {
+        MsgBox, 16, YouTube Capture, Missing capture bridge:`n%CaptureScript%
         return
     }
-    cmd := ComSpec . " /k """ . ToolBat . """ " . args
-    Run, %cmd%, %ToolRoot%
+    if (!FileExist(ToolRoot)) {
+        MsgBox, 16, YouTube Capture, Missing downloader folder:`n%ToolRoot%
+        return
+    }
+    if (url = "")
+        cmd := ComSpec . " /k powershell.exe -NoProfile -ExecutionPolicy Bypass -File """ . CaptureScript . """ -Mode " . mode
+    else
+        cmd := ComSpec . " /k powershell.exe -NoProfile -ExecutionPolicy Bypass -File """ . CaptureScript . """ -Mode " . mode . " -Url """ . url . """"
+    Run, %cmd%, %A_ScriptDir%
 }
 
 IsBrowserActive() {

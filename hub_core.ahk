@@ -2,7 +2,7 @@
 #SingleInstance Force
 #Warn LocalSameAsGlobal, Off
 #Warn VarUnset, Off
-#Include %A_ScriptDir%\WinCardinalMover.ahk
+; WinCardinalMover removed — unused (2026-07-15)
 
 ; ============================================================
 ; AI-HUB v2 â€” Dark Mode Hotkeys, Hotstrings & AI Assistant
@@ -127,14 +127,9 @@ Hub_Boot() {
     ; Let external modules register tabs/hotkeys/etc.
     ; (modules are #included by the entry script BEFORE Hub_Boot is called)
 
-    ; Start clipboard sync bridge (auto-saves clipboard to local server)
-    bridgePath := A_ScriptDir "\clipsync-bridge\clipsync_bridge.ahk"
-    if FileExist(bridgePath) {
-        DetectHiddenWindows(true)
-        if !WinExist("clipsync_bridge.ahk ahk_class AutoHotkey")
-            try Run(bridgePath)
-        DetectHiddenWindows(false)
-    }
+    ; ClipSync is #included by modules\manifest.ahk (SetTimer poll).
+    ; Do NOT launch a second clipsync_bridge.ahk process — duplicate
+    ; OnClipboardChange readers fight Ctrl+C/V with Ditto/ExtraClipboard.
 
     ; Start FIS (File Intelligence System) â€” always-on file watcher + crawler
     fisBat := A_ScriptDir "\..\START_FIS.bat"
@@ -214,7 +209,7 @@ CreateMainGUI() {
 
     ; Build tabs dynamically â€” NO bold on tab headers (7 tabs overflow with bold)
     gShell.gui.SetFont("s10 cWhite", "Segoe UI")
-    gShell.tabs := gShell.gui.Add("Tab3", "xm ym w1120 h760", tabNames)
+    gShell.tabs := gShell.gui.Add("Tab3", "xm ym w1300 h760", tabNames)
     ApplyDarkTheme(gShell.tabs)
     ; Switch to bold for tab CONTENT
     gShell.gui.SetFont("s10 Bold c" DARK_TEXT, "Segoe UI")
@@ -236,7 +231,7 @@ CreateMainGUI() {
     gShell.gui.OnEvent("Size", OnGuiResize)
 
     ; Show
-    gShell.gui.Show("w1140 h840")
+    gShell.gui.Show("w1320 h840")
 
     ; Load settings after GUI is visible
     LoadSettings()
@@ -334,6 +329,8 @@ SetupTray() {
     A_TrayMenu.Add("Links", (*) => LaunchHtmlPanel("http://127.0.0.1:3456/links", "POF-Links"))
     A_TrayMenu.Add("Popup Hub", (*) => Run('"D:\DONT TOUCH BOOT UP\PopupHub\START_POPUP_HUB.bat"'))
     A_TrayMenu.Add("Show BetterTTS", (*) => TTS_TrayShow())
+    A_TrayMenu.Add("YouTube Transcript", (*) => YTW_AskNow())
+    A_TrayMenu.Add("Open YouTube Transcript Output", (*) => YTW_OpenExport())
     A_TrayMenu.Add()
     A_TrayMenu.Add("Always On Top", TrayToggleAOT)
     A_TrayMenu.Add()
@@ -569,8 +566,11 @@ FormatSavedGuiPlacement() {
     opts := ""
     if (gSavedX != "" && gSavedY != "" && gSavedX > -10000 && gSavedY > -10000)
         opts .= "x" gSavedX " y" gSavedY " "
-    if (gSavedW != "" && gSavedH != "" && gSavedW > 0 && gSavedH > 0)
-        opts .= "w" gSavedW " h" gSavedH
+    if (gSavedW != "" && gSavedH != "" && gSavedW > 0 && gSavedH > 0) {
+        restoredW := Max(Integer(gSavedW), 1320)
+        restoredH := Max(Integer(gSavedH), 840)
+        opts .= "w" restoredW " h" restoredH
+    }
     return Trim(opts)
 }
 
@@ -979,6 +979,10 @@ BuildPromptsTab() {
     gShell.btnSendToChat := gShell.gui.Add("Button", "x+10 w100", "Send to Chat")
     gShell.btnSendToChat.OnEvent("Click", (*) => SendPromptToChat())
     ApplyDarkTheme(gShell.btnSendToChat)
+
+    gShell.btnPromptToClip := gShell.gui.Add("Button", "x+10 w130", "→ Clipboard")
+    gShell.btnPromptToClip.OnEvent("Click", (*) => ClipTab_SaveSelectedPrompt())
+    ApplyDarkTheme(gShell.btnPromptToClip)
 
     gShell.btnMoveUp := gShell.gui.Add("Button", "xm+15 y+10 w120", "Move Up")
     gShell.btnMoveUp.OnEvent("Click", (*) => MovePrompt(-1))
@@ -2041,7 +2045,7 @@ CallOpenAI(prompt, history, sysPrompt := "") {
 
     try {
         whr := ComObject("WinHttp.WinHttpRequest.5.1")
-        whr.SetTimeouts(5000, 5000, 15000, 120000)
+        whr.SetTimeouts(30000, 60000, 60000, 300000)
         whr.Open("POST", "https://api.openai.com/v1/chat/completions", true)
         whr.SetRequestHeader("Content-Type", "application/json")
         whr.SetRequestHeader("Authorization", "Bearer " apiKey)
@@ -2097,7 +2101,7 @@ CallClaude(prompt, history, sysPrompt := "") {
 
     try {
         whr := ComObject("WinHttp.WinHttpRequest.5.1")
-        whr.SetTimeouts(5000, 5000, 15000, 120000)
+        whr.SetTimeouts(30000, 60000, 60000, 300000)
         whr.Open("POST", "https://api.anthropic.com/v1/messages", true)
         whr.SetRequestHeader("Content-Type", "application/json")
         whr.SetRequestHeader("x-api-key", apiKey)
@@ -2452,9 +2456,10 @@ SmartFixCleanResponse(response) {
     response := Trim(response)
     if SubStr(response, 1, 1) = '"' && SubStr(response, -1) = '"'
         response := SubStr(response, 2, -1)
-    if SubStr(response, 1, 3) = "```" {
-        response := RegExReplace(response, "s)^```[a-zA-Z0-9_-]*\R?", "")
-        response := RegExReplace(response, "s)\R?```$", "")
+    fence := Chr(96) Chr(96) Chr(96)  ; ``` built safely (backtick is AHK escape char)
+    if SubStr(response, 1, 3) = fence {
+        response := RegExReplace(response, "s)^" fence "[a-zA-Z0-9_-]*\R?", "")
+        response := RegExReplace(response, "s)\R?" fence "$", "")
         response := Trim(response)
     }
     return response
@@ -2681,8 +2686,8 @@ ProcessWithPrompt(promptTemplate, replaceText := true, showPopup := false) {
     SetTimer(() => ToolTip(), -1500)
 }
 
-; XButton2 = drag-anywhere window move/resize (WinCardinalMover)
-XButton2:: WinCardinalMover("XButton2", "Ctrl")
+; XButton2 / WinCardinalMover removed 2026-07-15 (unused).
+; Hotkey stub deleted 2026-07-29 — was still calling undefined WinCardinalMover.
 ; ============================================================
 
 LaunchHtmlPanel(url, title) {
@@ -2830,13 +2835,32 @@ ApplyHtmlPanelState(hwnd) {
 ; Ctrl+Shift+Space = Quick action popup (select text first, popup appears at mouse)
 ^+Space:: {
     global gSelectedText
-    oldClip := A_Clipboard
-    A_Clipboard := ""
-    Send("^c")
-    if ClipWait(1)
-        gSelectedText := A_Clipboard
-    A_Clipboard := oldClip
+    gSelectedText := CaptureSelectedText(1.0)
     ShowQuickActionPopup()
+}
+
+CaptureSelectedText(timeout := 0.6) {
+    ; Capture selection without permanently clobbering the clipboard.
+    ; Retries restore so Ditto/ExtraClipboard races don't leave paste broken.
+    oldClip := ClipboardAll()
+    selectedText := ""
+    try {
+        A_Clipboard := ""
+        Send("^c")
+        if ClipWait(timeout)
+            selectedText := A_Clipboard
+    } catch {
+        selectedText := ""
+    }
+    loop 6 {
+        try {
+            A_Clipboard := oldClip
+            break
+        } catch {
+            Sleep(40)
+        }
+    }
+    return selectedText
 }
 
 ; Ctrl+Alt+C = Clipboard (HTML)
@@ -2867,7 +2891,7 @@ ApplyHtmlPanelState(hwnd) {
 ; â”€â”€ Quick-paste slots 1-10 (fed by the clipboard front end via slot_cache) â”€â”€
 ; The web UI writes each slot to a plain .txt; these hotkeys paste it, and work
 ; even if the front end is closed because they read the local cache file.
-SlotCacheDir := A_ScriptDir "\slot_cache"
+SlotCacheDir := "D:\DONT TOUCH BOOT UP\AHK\slot_cache"
 
 PasteSlot(n) {
     global SlotCacheDir
@@ -2903,4 +2927,3 @@ RefreshSlots() {
 
 RefreshSlots()
 SetTimer(RefreshSlots, 30000)
-

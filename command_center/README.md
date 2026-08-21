@@ -4,7 +4,7 @@ Standalone pilot for a manifest-driven Windows command picker.
 
 ## Goal
 
-Press `Ctrl+Alt+W` to open a searchable launcher for local workflows:
+Press `Ctrl+Shift+Alt+W` to open a searchable launcher for local workflows:
 
 - `.bat` / `.cmd`
 - `.ps1`
@@ -41,15 +41,13 @@ AutoHotkey64.exe D:\GitHub\ai-hub-v2\command_center\command_center.ahk
 Then press:
 
 ```text
-Ctrl+Alt+W
+Ctrl+Shift+Alt+W
 ```
 
 ## Important Hotkey Note
 
-The existing AI-HUB README currently documents `Ctrl+Alt+W` as "Toggle Always
-On Top." This pilot intentionally uses David's requested `Ctrl+Alt+W`, but it
-should remain standalone until the old binding is moved or the command center
-officially owns that shortcut.
+`Ctrl+Alt+W` belongs to AI-HUB **Always On Top** (`hub_core.ahk`).
+Command Center uses **`Ctrl+Shift+Alt+W`** so the two do not fight.
 
 ## Preference Capture
 

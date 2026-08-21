@@ -74,6 +74,32 @@
       "risk": "network",
       "requires_confirm": false,
       "tags": ["comms", "theophysics", "hub"]
+    },
+    {
+      "id": "extract.ai_chat_conversation",
+      "title": "Copy Full AI Conversation",
+      "category": "Clipboard",
+      "type": "py",
+      "path": "C:\\Users\\David\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\AHK\\modules\\ai_chat_extract.py",
+      "args": [],
+      "risk": "safe",
+      "requires_confirm": false,
+      "show_console": false,
+      "close_picker": true,
+      "tags": ["clipboard", "copy", "conversation", "claude", "chatgpt", "extract", "ai"]
+    },
+    {
+      "id": "extract.ai_chat_save",
+      "title": "Copy + Save AI Conversation",
+      "category": "Clipboard",
+      "type": "py",
+      "path": "C:\\Users\\David\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\AHK\\modules\\ai_chat_extract.py",
+      "args": ["--file"],
+      "risk": "safe",
+      "requires_confirm": false,
+      "show_console": false,
+      "close_picker": true,
+      "tags": ["clipboard", "copy", "save", "conversation", "claude", "chatgpt", "export", "ai"]
     }
   ]
 }

@@ -7,7 +7,8 @@
 ;   Shift+Ctrl+Z  = Open quick prompt menu (select text first)
 ; ============================================================
 
-RegisterTab("Hotkey Menu", Build_HotkeyMenuTab, 36)
+if IsSet(HUB_CORE_LOADED)
+    RegisterTab("Hotkey Menu", Build_HotkeyMenuTab, 36)
 
 Build_HotkeyMenuTab() {
     global gShell, DARK_TEXT

@@ -3,14 +3,15 @@
 #Warn
 
 ; AI-HUB Command Center standalone hotkey layer.
-; Press Ctrl+Alt+W to capture the active window and open the Python picker.
+; Press Ctrl+Shift+Alt+W to capture the active window and open the Python picker.
+; NOTE: Ctrl+Alt+W is reserved by AI-HUB hub_core for Toggle Always On Top.
 
 global CommandCenterDir := A_ScriptDir
 global RuntimeDir := CommandCenterDir "\runtime"
 
 DirCreate(RuntimeDir)
 
-^!w::OpenCommandCenter()
+^+!w::OpenCommandCenter()
 
 OpenCommandCenter() {
     contextPath := RuntimeDir "\last_window.json"
@@ -33,13 +34,17 @@ OpenCommandCenter() {
 }
 
 FindPythonLauncher() {
-    candidates := [
-        A_LocalAppData "\Programs\Python\Python312\pythonw.exe",
-        A_LocalAppData "\Programs\Python\Python311\pythonw.exe",
-        A_LocalAppData "\Programs\Python\Python310\pythonw.exe",
-        "pythonw.exe",
-        "python.exe"
-    ]
+    localAppData := EnvGet("LOCALAPPDATA")
+    candidates := []
+
+    if localAppData != "" {
+        candidates.Push(localAppData "\Programs\Python\Python312\pythonw.exe")
+        candidates.Push(localAppData "\Programs\Python\Python311\pythonw.exe")
+        candidates.Push(localAppData "\Programs\Python\Python310\pythonw.exe")
+    }
+
+    candidates.Push("pythonw.exe")
+    candidates.Push("python.exe")
 
     for candidate in candidates {
         if InStr(candidate, "\") {
@@ -92,4 +97,3 @@ FileDeleteSafe(path) {
             FileDelete(path)
     }
 }
-

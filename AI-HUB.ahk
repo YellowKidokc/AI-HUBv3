@@ -22,6 +22,7 @@
 
 ; Boot the application (defined in hub_core.ahk)
 Hub_Boot()
+AIH_IntegrationsBoot()
 SetTimer(EnsureHubVisibleAfterBoot, -1200)
 
 EnsureHubVisibleAfterBoot() {
@@ -67,8 +68,11 @@ try {
 ; DISABLED — Clipboard.ahk does not exist in clipboard\ folder
 ; try Run(A_ScriptDir "\clipboard\Clipboard.ahk")
 
+; YouTube transcript watcher runs inside modules\YT_TranscriptWatcher.ahk.
+; Shortcut: Ctrl+Alt+Shift+Y asks against the active YouTube tab.
+
 ; --- HTML PANELS: Launch after server has time to start ---
-SetTimer(LaunchStartupPanels, -3000)
+SetTimer(LaunchStartupPanels, -6000)
 
 StartupPanelEnabled(key, default := "1") {
     global CONFIG_FILE

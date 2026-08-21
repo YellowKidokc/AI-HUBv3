@@ -2757,7 +2757,7 @@ class ExtraClipboardApp {
         this.selectionPopupGui := ""
         this.selectionPopupText := ""
         this.selectionPopupLastTick := 0
-        this.selectionPopupAutoCloseMs := 8000  ; was 2000 — too fast to click Stratum/slots before it faded
+        this.selectionPopupAutoCloseMs := 2000
         this.selectionWatcherEnabled := Integer(IniRead(this.configPath, "General", "SelectionWatcherEnabled", "0")) = 1
         this.pendingSlotDir := A_ScriptDir "\data"
 
@@ -2770,16 +2770,10 @@ class ExtraClipboardApp {
 
         this.RegisterHotkeys()
         this.BuildTrayMenu()
-        ; Selection popup: re-enabled 2026-08-13. It fought paste back when the
-        ; AI-HUB highlight_chooser popup was ALSO watching drag-selects; that one
-        ; is now off, so this is the single owner. Controlled by the ini flag
-        ; [General] SelectionWatcherEnabled (0/1) — flip it there to disable.
-        if this.selectionWatcherEnabled {
-            this.StartSelectionWatcher()
-            this.logger.Info("Selection watcher enabled from config")
-        } else {
-            this.logger.Info("Selection watcher off (SelectionWatcherEnabled=0)")
-        }
+        ; Selection popup DISABLED 2026-07-30 — was fighting terminal/paste.
+        ; Do not call StartSelectionWatcher() until explicitly re-enabled.
+        this.selectionWatcherEnabled := false
+        this.logger.Info("Selection watcher hard-disabled (paste/terminal interference)")
         try DirCreate(this.pendingSlotDir)
         SetTimer(ObjBindMethod(this, "ImportPendingSlotFiles"), 400)
         this.logger.Info("ExtraClipboard app initialized")
@@ -3688,8 +3682,6 @@ class ExtraClipboardApp {
         btnStratum.OnEvent("Click", ObjBindMethod(this, "SelectionPopupOpenStratum"))
         btnPrompts := popup.AddButton("xm y+4 w78 h28", "Prompts")
         btnPrompts.OnEvent("Click", ObjBindMethod(this, "SelectionPopupOpenPromptManager"))
-        btnCopy := popup.AddButton("xm y+4 w78 h28", "Copy")
-        btnCopy.OnEvent("Click", ObjBindMethod(this, "SelectionPopupCopy"))
 
         this.ThemeControl(popup.AddText("xm y+8 w78", "Slots"), "muted")
         loop 9 {
@@ -3704,10 +3696,6 @@ class ExtraClipboardApp {
         popup.OnEvent("Escape", ObjBindMethod(this, "CloseSelectionPopup"))
         this.selectionPopupGui := popup
 
-        ; CoordMode Screen is REQUIRED: without it MouseGetPos returns coords
-        ; relative to the active window, but popup.Show uses screen coords — that
-        ; put the popup "all the way over there" on multi-monitor setups.
-        CoordMode("Mouse", "Screen")
         MouseGetPos(&mouseX, &mouseY)
         popup.Show("Hide AutoSize")
         popupW := 90
@@ -3716,20 +3704,17 @@ class ExtraClipboardApp {
             if WinExist("ahk_id " popup.Hwnd)
                 WinGetPos(,, &popupW, &popupH, "ahk_id " popup.Hwnd)
         }
-        ; Work area of the monitor the cursor is actually on (not the primary).
-        this.MonitorWorkAreaFromPoint(mouseX, mouseY, &monLeft, &monTop, &monRight, &monBottom)
-        ; Prefer right of cursor; flip left if near that monitor's edge.
+        ; Prefer right of cursor; flip left if near screen edge.
         popupX := mouseX + 18
-        if (popupX + popupW > monRight - 8)
-            popupX := mouseX - popupW - 18
-        if popupX < monLeft + 8
-            popupX := monLeft + 8
-        popupY := this.GetSelectionPopupY(mouseX, mouseY, popupH)
+        try {
+            MonitorGetWorkArea(, &monLeft, &monTop, &monRight, &monBottom)
+            if (popupX + popupW > monRight - 8)
+                popupX := mouseX - popupW - 18
+            if popupX < monLeft + 8
+                popupX := monLeft + 8
+        }
+        popupY := this.GetSelectionPopupY(mouseY, popupH)
         popup.Show("x" popupX " y" popupY)
-        ; Force a full repaint of the window + all child controls. Without this
-        ; the dark theme is assigned but not painted, so the popup shows up
-        ; "white/unreadable until you touch it". RDW_INVALIDATE|ERASE|ALLCHILDREN|UPDATENOW|FRAME
-        try DllCall("RedrawWindow", "Ptr", popup.Hwnd, "Ptr", 0, "Ptr", 0, "UInt", 0x585)
         SetTimer(ObjBindMethod(this, "CloseSelectionPopupIfIdle", A_TickCount), -this.selectionPopupAutoCloseMs)
     }
 
@@ -3799,28 +3784,14 @@ class ExtraClipboardApp {
         this.ShowActionToolTip("Opening Prompt Manager…")
     }
 
-    ; Work area (L/T/R/B) of whichever monitor contains screen point (x,y).
-    ; Falls back to the primary monitor if the point isn't inside any monitor.
-    MonitorWorkAreaFromPoint(x, y, &L, &T, &R, &B) {
-        Loop MonitorGetCount() {
-            try {
-                MonitorGet(A_Index, &ml, &mt, &mr, &mb)
-                if (x >= ml && x < mr && y >= mt && y < mb) {
-                    MonitorGetWorkArea(A_Index, &L, &T, &R, &B)
-                    return
-                }
-            }
-        }
-        try {
-            MonitorGetWorkArea(MonitorGetPrimary(), &L, &T, &R, &B)
-        } catch {
-            L := 0, T := 0, R := A_ScreenWidth, B := A_ScreenHeight
-        }
-    }
-
-    GetSelectionPopupY(mouseX, mouseY, popupH) {
+    GetSelectionPopupY(mouseY, popupH) {
         lineOffset := 160
-        this.MonitorWorkAreaFromPoint(mouseX, mouseY, &monLeft, &monTop, &monRight, &monBottom)
+        try {
+            MonitorGetWorkArea(1, &monLeft, &monTop, &monRight, &monBottom)
+        } catch {
+            monTop := 0
+            monBottom := A_ScreenHeight
+        }
 
         midpoint := monTop + ((monBottom - monTop) // 2)
         if mouseY > midpoint {
@@ -3857,17 +3828,6 @@ class ExtraClipboardApp {
             this.logger.Error("Selection popup save failed", Map("slotId", slotId, "error", this.FormatError(error)))
             this.ShowActionToolTip("Slot save error")
         }
-    }
-
-    SelectionPopupCopy(*) {
-        text := this.selectionPopupText
-        this.CloseSelectionPopup()
-        if Trim(text) = "" {
-            this.ShowActionToolTip("Nothing to copy")
-            return
-        }
-        A_Clipboard := text
-        this.ShowActionToolTip("Copied to clipboard")
     }
 
     SelectionPopupOpenSettings(*) {
