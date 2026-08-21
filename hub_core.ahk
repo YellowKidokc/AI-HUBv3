@@ -76,13 +76,42 @@ global gSaveMarkdownAsEnabled := true     ; Ctrl+Shift+W toggle
 }
 
 ; ---------- TAB REGISTRY (modular tabs) ----------
-; Tabs register themselves via RegisterTab(). The GUI builds tab order dynamically.
+; A marker in tabs\active enables a registered tab. Its numeric filename prefix
+; controls display order (for example, 02_tts.tab). Move the marker to
+; tabs\inactive to hide the tab without changing any source code.
 global gTabRegistry := []          ; Array of {name, buildFn, order}
 global gTabIndex := Map()          ; name -> 1-based index
 
 RegisterTab(name, buildFn, order := 100) {
     global gTabRegistry
-    gTabRegistry.Push({ name: name, buildFn: buildFn, order: order })
+    definition := FindActiveTabDefinition(name, order)
+    if !definition
+        return
+    gTabRegistry.Push({ name: name, buildFn: buildFn, order: definition.order })
+}
+
+FindActiveTabDefinition(name, fallbackOrder := 100) {
+    activeDir := A_ScriptDir "\tabs\active"
+
+    ; Backwards-compatible fallback for checkouts that do not yet have the
+    ; marker directories. Once tabs\active exists, it is authoritative.
+    if !DirExist(activeDir)
+        return { order: fallbackOrder }
+
+    wantedSlug := TabSlug(name)
+    Loop Files activeDir "\*.tab", "F" {
+        if !RegExMatch(A_LoopFileName, "i)^([0-9]+)_(.+)\.tab$", &match)
+            continue
+        if TabSlug(match[2]) = wantedSlug
+            return { order: Integer(match[1]), path: A_LoopFileFullPath }
+    }
+    return false
+}
+
+TabSlug(name) {
+    slug := StrLower(Trim(name))
+    slug := RegExReplace(slug, "[^a-z0-9]+", "_")
+    return Trim(slug, "_")
 }
 
 TabIndex(name) {
