@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI-HUB Prompts</title>
+<style>
+  :root{
+    --bg:#0f0f0f; --card:#181818; --border:#2a2a2a; --text:#ddd;
+    --muted:#8b8b8b; --accent:#3d5afe; --input:#1a1a1a; --danger:#8a1f1f;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 "Segoe UI",system-ui,sans-serif}
+  header{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--border);padding:10px 12px}
+  h1{font-size:15px;margin:0 0 8px}
+  .row{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+  input,select,textarea,button{font:inherit;color:var(--text);background:var(--input);
+    border:1px solid var(--border);border-radius:6px;padding:6px 8px}
+  input:focus,textarea:focus,select:focus{outline:1px solid var(--accent)}
+  #search{flex:1;min-width:120px}
+  button{background:var(--card);cursor:pointer}
+  button:hover{background:#242424}
+  button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+  .status{color:var(--muted);font-size:12px;margin-top:6px;min-height:16px}
+  main{padding:10px 12px 40px}
+  .card{background:var(--card);border:1px solid var(--border);border-radius:8px;padding:9px 10px;margin-bottom:8px;cursor:grab}
+  .card.drag{opacity:.4}
+  .card h2{font-size:13px;margin:0;color:var(--accent);font-weight:600}
+  .cat{font-size:11px;color:var(--muted);margin-left:6px}
+  .tpl{white-space:pre-wrap;word-break:break-word;color:var(--muted);font-size:12px;margin-top:5px;
+    max-height:3.6em;overflow:hidden}
+  .card.open .tpl{max-height:none;color:var(--text)}
+  .actions{display:none;gap:4px;margin-top:8px;flex-wrap:wrap}
+  .card.open .actions{display:flex}
+  .actions button{font-size:12px;padding:4px 7px}
+  .danger:hover{background:var(--danger)}
+  .empty{color:var(--muted);text-align:center;padding:28px 0}
+  dialog{background:var(--card);color:var(--text);border:1px solid var(--border);border-radius:10px;
+    width:min(520px,92vw);padding:14px}
+  dialog::backdrop{background:rgba(0,0,0,.65)}
+  dialog label{display:block;font-size:12px;color:var(--muted);margin:8px 0 3px}
+  dialog input,dialog textarea,dialog select{width:100%}
+  dialog textarea{min-height:150px;resize:vertical}
+  .check{display:flex;gap:14px;margin-top:10px;font-size:12px;color:var(--muted);align-items:center}
+  .check label{display:flex;gap:5px;align-items:center;margin:0}
+</style>
+</head>
+<body>
+<header>
+  <h1>Prompts</h1>
+  <div class="row">
+    <input id="search" placeholder="Search prompts" autocomplete="off">
+    <select id="category"><option value="">all</option></select>
+    <button id="add" class="primary">New</button>
+  </div>
+  <div class="status" id="status">loading&hellip;</div>
+</header>
+<main id="list"><div class="empty">loading&hellip;</div></main>
+
+<dialog id="editor">
+  <form method="dialog" id="form">
+    <label for="f-name">Command name (used as /name)</label>
+    <input id="f-name" required autocomplete="off">
+    <label for="f-cat">Category</label>
+    <input id="f-cat" autocomplete="off" placeholder="general">
+    <label for="f-tpl">Template &mdash; {text} is replaced with the selection</label>
+    <textarea id="f-tpl"></textarea>
+    <div class="check">
+      <label><input type="checkbox" id="f-replace"> replace selection</label>
+      <label><input type="checkbox" id="f-popup"> show in popup</label>
+    </div>
+    <div class="row" style="margin-top:12px;justify-content:flex-end">
+      <button value="cancel">Cancel</button>
+      <button value="save" class="primary">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<script>
+let prompts = [];
+let openId = null;
+let editingId = null;
+let filter = "";
+let category = "";
+let dragFrom = null;
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => (s ?? "").replace(/[&<>"']/g, c => (
+  {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const setStatus = (msg) => $("status").textContent = msg;
+
+async function api(path, options){
+  const res = await fetch(path, options);
+  if(!res.ok) throw new Error(res.status + " " + res.statusText);
+  return res.status === 204 ? null : res.json();
+}
+const jsonBody = (method, payload) => ({
+  method, headers:{"Content-Type":"application/json"}, body: JSON.stringify(payload)});
+
+async function load(){
+  try{
+    prompts = await api("/api/prompts");
+    setStatus(prompts.length + " prompts");
+    syncCategories();
+    render();
+  }catch(err){
+    setStatus("server offline (" + err.message + ")");
+  }
+}
+
+function syncCategories(){
+  const names = [...new Set(prompts.map(p => p.category || "general"))].sort();
+  $("category").innerHTML = '<option value="">all</option>' +
+    names.map(n => `<option value="${esc(n)}"${n === category ? " selected" : ""}>${esc(n)}</option>`).join("");
+}
+
+function render(){
+  const needle = filter.toLowerCase();
+  const shown = prompts.filter(p =>
+    (!category || (p.category || "general") === category) &&
+    (!needle || (p.name || "").toLowerCase().includes(needle)
+             || (p.template || "").toLowerCase().includes(needle)));
+
+  if(!shown.length){
+    $("list").innerHTML = '<div class="empty">no prompts yet</div>';
+    return;
+  }
+  $("list").innerHTML = shown.map(p => `
+    <article class="card${p.id === openId ? " open" : ""}" data-id="${esc(p.id)}" draggable="true">
+      <h2>/${esc(p.name)}<span class="cat">${esc(p.category || "general")}</span></h2>
+      <div class="tpl">${esc(p.template)}</div>
+      <div class="actions">
+        <button data-act="copy">Copy template</button>
+        <button data-act="edit">Edit</button>
+        <button data-act="delete" class="danger">Delete</button>
+      </div>
+    </article>`).join("");
+}
+
+function openEditor(prompt){
+  editingId = prompt ? prompt.id : null;
+  $("f-name").value = prompt ? prompt.name : "";
+  $("f-cat").value = prompt ? (prompt.category || "general") : "general";
+  $("f-tpl").value = prompt ? prompt.template : "";
+  $("f-replace").checked = prompt ? !!prompt.replace : true;
+  $("f-popup").checked = prompt ? !!prompt.popup : false;
+  $("editor").showModal();
+}
+
+$("form").addEventListener("submit", async (event) => {
+  if(event.submitter && event.submitter.value !== "save") return;
+  const payload = {
+    name: $("f-name").value.trim().replace(/^\//, ""),
+    category: $("f-cat").value.trim() || "general",
+    template: $("f-tpl").value,
+    replace: $("f-replace").checked,
+    popup: $("f-popup").checked
+  };
+  if(editingId) payload.id = editingId;
+  if(!payload.name) return;
+  try{
+    await api("/api/prompts", jsonBody("POST", payload));
+    setStatus("saved /" + payload.name);
+    await load();
+  }catch(err){ setStatus("save failed: " + err.message); }
+});
+
+document.addEventListener("click", async (event) => {
+  const button = event.target.closest("[data-act]");
+  const card = event.target.closest(".card");
+  if(!card) return;
+  const prompt = prompts.find(p => p.id === card.dataset.id);
+  if(!prompt) return;
+
+  if(!button){
+    openId = openId === prompt.id ? null : prompt.id;
+    render();
+    return;
+  }
+  try{
+    if(button.dataset.act === "copy"){
+      await navigator.clipboard.writeText(prompt.template || "");
+      setStatus("copied /" + prompt.name);
+    }else if(button.dataset.act === "edit"){
+      openEditor(prompt);
+    }else if(button.dataset.act === "delete"){
+      if(!confirm("Delete /" + prompt.name + "?")) return;
+      await api("/api/prompts/" + encodeURIComponent(prompt.id), {method: "DELETE"});
+      await load();
+    }
+  }catch(err){ setStatus("failed: " + err.message); }
+});
+
+// Drag to reorder - order is persisted by rewriting every prompt in sequence.
+document.addEventListener("dragstart", (event) => {
+  const card = event.target.closest(".card");
+  if(!card) return;
+  dragFrom = card.dataset.id;
+  card.classList.add("drag");
+});
+document.addEventListener("dragover", (event) => { if(dragFrom) event.preventDefault(); });
+document.addEventListener("drop", async (event) => {
+  const card = event.target.closest(".card");
+  if(!card || !dragFrom || card.dataset.id === dragFrom) return;
+  event.preventDefault();
+  const from = prompts.findIndex(p => p.id === dragFrom);
+  const to = prompts.findIndex(p => p.id === card.dataset.id);
+  if(from < 0 || to < 0) return;
+  prompts.splice(to, 0, prompts.splice(from, 1)[0]);
+  render();
+  try{
+    for(const prompt of prompts) await api("/api/prompts", jsonBody("POST", prompt));
+    setStatus("order saved");
+  }catch(err){ setStatus("reorder failed: " + err.message); }
+});
+document.addEventListener("dragend", () => {
+  dragFrom = null;
+  document.querySelectorAll(".card.drag").forEach(c => c.classList.remove("drag"));
+});
+
+$("search").addEventListener("input", (e) => { filter = e.target.value.trim(); render(); });
+$("category").addEventListener("change", (e) => { category = e.target.value; render(); });
+$("add").addEventListener("click", () => openEditor(null));
+
+addEventListener("beforeunload", () => {
+  navigator.sendBeacon?.("/window/position", new Blob([JSON.stringify({
+    title: "AI-HUB Prompts", x: screenX, y: screenY, w: outerWidth, h: outerHeight
+  })], {type: "application/json"}));
+});
+
+load();
+</script>
+</body>
+</html>

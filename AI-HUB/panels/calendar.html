@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI-HUB Calendar</title>
+<style>
+  :root{
+    --bg:#0f0f0f; --card:#181818; --border:#2a2a2a; --text:#ddd;
+    --muted:#8b8b8b; --accent:#3d5afe; --input:#1a1a1a; --danger:#8a1f1f; --late:#c05a5a;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 "Segoe UI",system-ui,sans-serif}
+  header{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--border);padding:10px 12px}
+  h1{font-size:15px;margin:0 0 8px}
+  .row{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+  input,textarea,button,select{font:inherit;color:var(--text);background:var(--input);
+    border:1px solid var(--border);border-radius:6px;padding:6px 8px}
+  input:focus,textarea:focus{outline:1px solid var(--accent)}
+  #title{flex:1;min-width:140px}
+  button{background:var(--card);cursor:pointer}
+  button:hover{background:#242424}
+  button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+  .filters{margin-top:8px}
+  .filters button.on{background:var(--accent);border-color:var(--accent);color:#fff}
+  .status{color:var(--muted);font-size:12px;margin-top:6px;min-height:16px}
+  main{padding:10px 12px 40px}
+  .task{display:flex;gap:9px;align-items:flex-start;background:var(--card);border:1px solid var(--border);
+    border-radius:8px;padding:8px 10px;margin-bottom:7px}
+  .task.done{opacity:.55}
+  .task.done .title{text-decoration:line-through}
+  .task input[type=checkbox]{margin-top:3px;accent-color:var(--accent)}
+  .grow{flex:1;min-width:0}
+  .title{font-weight:600;word-break:break-word}
+  .desc{font-size:12px;color:var(--muted);white-space:pre-wrap;word-break:break-word;margin-top:2px}
+  .due{font-size:11px;color:var(--muted);margin-top:3px}
+  .due.late{color:var(--late)}
+  .due.today{color:var(--accent)}
+  .x{border:none;background:none;color:var(--muted);cursor:pointer;font-size:15px;padding:0 4px}
+  .x:hover{color:var(--late);background:none}
+  .empty{color:var(--muted);text-align:center;padding:28px 0}
+</style>
+</head>
+<body>
+<header>
+  <h1>Tasks</h1>
+  <form class="row" id="form">
+    <input id="title" placeholder="New task" autocomplete="off" required>
+    <input id="due" type="date">
+    <button class="primary">Add</button>
+  </form>
+  <input id="desc" placeholder="Optional description" autocomplete="off" style="width:100%;margin-top:6px">
+  <div class="row filters">
+    <button data-filter="today">Today</button>
+    <button data-filter="week">This week</button>
+    <button data-filter="all" class="on">All open</button>
+    <button data-filter="done">Completed</button>
+  </div>
+  <div class="status" id="status">loading&hellip;</div>
+</header>
+<main id="list"><div class="empty">loading&hellip;</div></main>
+
+<script>
+let tasks = [];
+let filter = "all";
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => (s ?? "").replace(/[&<>"']/g, c => (
+  {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const setStatus = (msg) => $("status").textContent = msg;
+
+async function api(path, options){
+  const res = await fetch(path, options);
+  if(!res.ok) throw new Error(res.status + " " + res.statusText);
+  return res.status === 204 ? null : res.json();
+}
+const jsonBody = (method, payload) => ({
+  method, headers:{"Content-Type":"application/json"}, body: JSON.stringify(payload)});
+
+const todayKey = () => new Date().toLocaleDateString("en-CA");   // YYYY-MM-DD, local
+
+function weekEndKey(){
+  const date = new Date();
+  date.setDate(date.getDate() + 7);
+  return date.toLocaleDateString("en-CA");
+}
+
+async function load(){
+  try{
+    tasks = await api("/api/tasks");
+    const open = tasks.filter(t => !t.completed).length;
+    setStatus(open + " open / " + tasks.length + " total");
+    render();
+  }catch(err){
+    setStatus("server offline (" + err.message + ")");
+  }
+}
+
+function matches(task){
+  if(filter === "done") return task.completed;
+  if(task.completed) return false;
+  if(filter === "all") return true;
+  if(!task.due_date) return false;
+  if(filter === "today") return task.due_date <= todayKey();
+  return task.due_date <= weekEndKey();
+}
+
+function dueClass(task){
+  if(!task.due_date || task.completed) return "";
+  if(task.due_date < todayKey()) return " late";
+  if(task.due_date === todayKey()) return " today";
+  return "";
+}
+
+function dueLabel(task){
+  if(!task.due_date) return "no due date";
+  if(task.completed) return "due " + task.due_date;
+  if(task.due_date < todayKey()) return "overdue - " + task.due_date;
+  if(task.due_date === todayKey()) return "due today";
+  return "due " + task.due_date;
+}
+
+function render(){
+  const shown = tasks.filter(matches);
+  if(!shown.length){
+    $("list").innerHTML = '<div class="empty">nothing here</div>';
+    return;
+  }
+  $("list").innerHTML = shown.map(task => `
+    <article class="task${task.completed ? " done" : ""}" data-id="${esc(task.id)}">
+      <input type="checkbox" data-act="toggle"${task.completed ? " checked" : ""}>
+      <div class="grow">
+        <div class="title">${esc(task.title)}</div>
+        ${task.description ? `<div class="desc">${esc(task.description)}</div>` : ""}
+        <div class="due${dueClass(task)}">${esc(dueLabel(task))}</div>
+      </div>
+      <button class="x" data-act="delete" title="Delete">&times;</button>
+    </article>`).join("");
+}
+
+$("form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const payload = {
+    title: $("title").value.trim(),
+    description: $("desc").value.trim(),
+    due_date: $("due").value || null
+  };
+  if(!payload.title) return;
+  try{
+    await api("/api/tasks", jsonBody("POST", payload));
+    $("title").value = ""; $("desc").value = "";
+    await load();
+  }catch(err){ setStatus("add failed: " + err.message); }
+});
+
+document.addEventListener("click", async (event) => {
+  const control = event.target.closest("[data-act]");
+  if(!control) return;
+  const task = tasks.find(t => t.id === control.closest(".task").dataset.id);
+  if(!task) return;
+  try{
+    if(control.dataset.act === "toggle"){
+      await api("/api/tasks/" + encodeURIComponent(task.id), jsonBody("PUT", {completed: !task.completed}));
+    }else if(control.dataset.act === "delete"){
+      if(!confirm("Delete this task?")) return;
+      await api("/api/tasks/" + encodeURIComponent(task.id), {method: "DELETE"});
+    }
+    await load();
+  }catch(err){ setStatus("failed: " + err.message); }
+});
+
+document.querySelectorAll("[data-filter]").forEach(button => {
+  button.addEventListener("click", () => {
+    filter = button.dataset.filter;
+    document.querySelectorAll("[data-filter]").forEach(b => b.classList.toggle("on", b === button));
+    render();
+  });
+});
+
+addEventListener("beforeunload", () => {
+  navigator.sendBeacon?.("/window/position", new Blob([JSON.stringify({
+    title: "AI-HUB Calendar", x: screenX, y: screenY, w: outerWidth, h: outerHeight
+  })], {type: "application/json"}));
+});
+
+load();
+setInterval(load, 30000);
+</script>
+</body>
+</html>

@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI-HUB Clipboard</title>
+<style>
+  :root{
+    --bg:#0f0f0f; --card:#181818; --border:#2a2a2a; --text:#ddd;
+    --muted:#8b8b8b; --accent:#3d5afe; --input:#1a1a1a; --danger:#8a1f1f;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 "Segoe UI",system-ui,sans-serif}
+  header{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--border);padding:10px 12px}
+  h1{font-size:15px;margin:0 0 8px;letter-spacing:.02em}
+  .row{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+  input,select,textarea,button{font:inherit;color:var(--text);background:var(--input);
+    border:1px solid var(--border);border-radius:6px;padding:6px 8px}
+  input:focus,textarea:focus,select:focus{outline:1px solid var(--accent)}
+  #search{flex:1;min-width:120px}
+  button{background:var(--card);cursor:pointer}
+  button:hover{background:#242424}
+  button.on{background:var(--accent);border-color:var(--accent);color:#fff}
+  .status{color:var(--muted);font-size:12px;margin-top:6px;min-height:16px}
+  main{padding:10px 12px 40px}
+  .clip{background:var(--card);border:1px solid var(--border);border-radius:8px;padding:8px 10px;margin-bottom:8px}
+  .clip.pinned{border-color:var(--accent)}
+  .meta{display:flex;gap:8px;align-items:center;font-size:11px;color:var(--muted);margin-bottom:4px;flex-wrap:wrap}
+  .slot{background:var(--accent);color:#fff;border-radius:4px;padding:0 5px;font-weight:600}
+  .star{color:#e0c04a}
+  .body{white-space:pre-wrap;word-break:break-word;max-height:5.6em;overflow:hidden;cursor:pointer}
+  .clip.open .body{max-height:none}
+  .tags{display:flex;gap:4px;flex-wrap:wrap;margin-top:6px}
+  .tag{font-size:11px;border-radius:10px;padding:1px 8px;border:1px solid var(--border)}
+  .actions{display:none;gap:4px;flex-wrap:wrap;margin-top:8px}
+  .clip.open .actions{display:flex}
+  .actions button,.actions select{font-size:12px;padding:4px 7px}
+  .danger:hover{background:var(--danger)}
+  textarea.edit{width:100%;min-height:120px;margin-top:6px;resize:vertical}
+  .empty{color:var(--muted);text-align:center;padding:28px 0}
+</style>
+</head>
+<body>
+<header>
+  <h1>Clipboard</h1>
+  <div class="row">
+    <input id="search" placeholder="Search clips" autocomplete="off">
+    <button id="aggregate" title="Rapid successive copies stack into one clip">Aggregate</button>
+    <button id="refresh" title="Reload now">&#8635;</button>
+  </div>
+  <div class="status" id="status">loading&hellip;</div>
+</header>
+<main id="list"><div class="empty">loading&hellip;</div></main>
+
+<script>
+const API = "";
+const POLL_MS = 2000;
+const AGG_WINDOW_MS = 15000;      // copies within this gap stack together
+
+let clips = [];
+let tags = [];
+let openId = null;
+let editingId = null;
+let filter = "";
+let aggregate = false;
+let aggTargetId = null;
+let aggLastAt = 0;
+let knownIds = new Set();
+let firstLoad = true;
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => (s ?? "").replace(/[&<>"']/g, c => (
+  {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+function setStatus(msg){ $("status").textContent = msg; }
+
+async function api(path, options){
+  const res = await fetch(API + path, options);
+  if(!res.ok) throw new Error(res.status + " " + res.statusText);
+  return res.status === 204 ? null : res.json();
+}
+
+async function load(){
+  try{
+    const [clipData, tagData] = await Promise.all([
+      api("/api/clips?limit=300"),
+      api("/api/tags").catch(() => [])
+    ]);
+    tags = tagData || [];
+    const fresh = clipData.filter(c => !knownIds.has(c.id));
+    clips = clipData;
+    clipData.forEach(c => knownIds.add(c.id));
+    if(!firstLoad && aggregate && fresh.length) await absorb(fresh);
+    firstLoad = false;
+    setStatus(clips.length + " clips" + (aggregate ? " · aggregate on" : ""));
+    render();
+  }catch(err){
+    setStatus("server offline (" + err.message + ")");
+  }
+}
+
+// Aggregate mode: fold newly captured clips into one growing clip.
+async function absorb(fresh){
+  const now = Date.now();
+  for(const clip of fresh.slice().reverse()){
+    if(aggTargetId && now - aggLastAt < AGG_WINDOW_MS && clip.id !== aggTargetId){
+      const target = clips.find(c => c.id === aggTargetId);
+      if(target){
+        const merged = target.content + "\n\n" + clip.content;
+        await api("/api/clips/" + aggTargetId, jsonBody("PUT", {content: merged}));
+        await api("/api/clips/" + clip.id, {method: "DELETE"});
+        target.content = merged;
+        clips = clips.filter(c => c.id !== clip.id);
+      }
+    }else{
+      aggTargetId = clip.id;
+      await api("/api/clips/" + clip.id, jsonBody("PUT", {title: "Aggregate " + new Date().toLocaleTimeString()}));
+    }
+    aggLastAt = now;
+  }
+}
+
+function jsonBody(method, payload){
+  return {method, headers:{"Content-Type":"application/json"}, body: JSON.stringify(payload)};
+}
+
+function when(value){
+  if(!value) return "";
+  const date = new Date(value.replace(" ", "T") + (value.endsWith("Z") ? "" : "Z"));
+  return isNaN(date) ? value : date.toLocaleString([], {month:"short", day:"numeric",
+    hour:"2-digit", minute:"2-digit"});
+}
+
+function tagColor(name){
+  const tag = tags.find(t => t.name === name);
+  return tag ? tag.color : "#888";
+}
+
+function render(){
+  const needle = filter.toLowerCase();
+  const shown = clips.filter(c =>
+    !needle || (c.content || "").toLowerCase().includes(needle)
+             || (c.title || "").toLowerCase().includes(needle));
+
+  if(!shown.length){
+    $("list").innerHTML = '<div class="empty">' + (filter ? "no matches" : "nothing captured yet") + '</div>';
+    return;
+  }
+
+  $("list").innerHTML = shown.map(clip => {
+    const open = clip.id === openId;
+    const editing = clip.id === editingId;
+    const slots = Array.from({length:20}, (_, i) =>
+      `<option value="${i+1}"${clip.slot == i+1 ? " selected" : ""}>slot ${i+1}</option>`).join("");
+    return `
+    <article class="clip${open ? " open" : ""}${clip.pinned ? " pinned" : ""}" data-id="${clip.id}">
+      <div class="meta">
+        <span>${esc(when(clip.created_at))}</span>
+        ${clip.slot ? `<span class="slot">${clip.slot}</span>` : ""}
+        ${clip.pinned ? "<span>&#128204;</span>" : ""}
+        ${clip.starred ? '<span class="star">&#9733;</span>' : ""}
+        ${clip.title ? `<span>${esc(clip.title)}</span>` : ""}
+      </div>
+      ${editing
+        ? `<textarea class="edit" data-edit="${clip.id}">${esc(clip.content)}</textarea>`
+        : `<div class="body" data-toggle="${clip.id}">${esc(clip.content)}</div>`}
+      ${(clip.tags || []).length ? `<div class="tags">${clip.tags.map(t =>
+        `<span class="tag" style="border-color:${esc(tagColor(t))};color:${esc(tagColor(t))}">${esc(t)}</span>`).join("")}</div>` : ""}
+      <div class="actions">
+        <button data-act="copy">Copy</button>
+        <button data-act="pin">${clip.pinned ? "Unpin" : "Pin"}</button>
+        <button data-act="star">${clip.starred ? "Unstar" : "Star"}</button>
+        ${editing
+          ? `<button data-act="save">Save</button><button data-act="cancel">Cancel</button>`
+          : `<button data-act="edit">Edit</button>`}
+        <select data-act="slot"><option value="">no slot</option>${slots}</select>
+        <button data-act="tag">Tag</button>
+        <button data-act="delete" class="danger">Delete</button>
+      </div>
+    </article>`;
+  }).join("");
+}
+
+async function act(clip, action, element){
+  if(action === "copy"){
+    await navigator.clipboard.writeText(clip.content || "");
+    setStatus("copied");
+  }else if(action === "pin"){
+    await api("/api/clips/" + clip.id, jsonBody("PUT", {pinned: !clip.pinned}));
+    await load();
+  }else if(action === "star"){
+    await api("/api/clips/" + clip.id, jsonBody("PUT", {starred: !clip.starred}));
+    await load();
+  }else if(action === "edit"){
+    editingId = clip.id; render();
+  }else if(action === "cancel"){
+    editingId = null; render();
+  }else if(action === "save"){
+    const box = document.querySelector(`[data-edit="${clip.id}"]`);
+    await api("/api/clips/" + clip.id, jsonBody("PUT", {content: box.value}));
+    editingId = null;
+    await load();
+    await api("/api/slots/refresh");
+  }else if(action === "slot"){
+    const value = element.value;
+    await api("/api/clips/" + clip.id, jsonBody("PUT", {slot: value === "" ? "" : Number(value)}));
+    await api("/api/slots/refresh");
+    setStatus(value ? "assigned to slot " + value : "slot cleared");
+    await load();
+  }else if(action === "tag"){
+    const name = prompt("Tag name (blank clears all tags)");
+    if(name === null) return;
+    const list = name.trim() ? [...new Set([...(clip.tags || []), name.trim()])] : [];
+    if(name.trim()) await api("/api/tags", jsonBody("POST", {name: name.trim()})).catch(() => {});
+    await api("/api/clips/" + clip.id, jsonBody("PUT", {tags: list}));
+    await load();
+  }else if(action === "delete"){
+    if(!confirm("Delete this clip?")) return;
+    await api("/api/clips/" + clip.id, {method: "DELETE"});
+    knownIds.delete(clip.id);
+    if(aggTargetId === clip.id) aggTargetId = null;
+    await load();
+  }
+}
+
+document.addEventListener("click", async (event) => {
+  const toggle = event.target.closest("[data-toggle]");
+  if(toggle){
+    openId = openId === toggle.dataset.toggle ? null : toggle.dataset.toggle;
+    editingId = null;
+    render();
+    return;
+  }
+  const button = event.target.closest("[data-act]");
+  if(!button) return;
+  const article = button.closest(".clip");
+  const clip = clips.find(c => c.id === article.dataset.id);
+  if(!clip) return;
+  try{ await act(clip, button.dataset.act, button); }
+  catch(err){ setStatus("failed: " + err.message); }
+});
+
+document.addEventListener("change", async (event) => {
+  const select = event.target.closest('select[data-act="slot"]');
+  if(!select) return;
+  const clip = clips.find(c => c.id === select.closest(".clip").dataset.id);
+  if(clip) try{ await act(clip, "slot", select); }
+           catch(err){ setStatus("failed: " + err.message); }
+});
+
+$("search").addEventListener("input", (e) => { filter = e.target.value.trim(); render(); });
+$("refresh").addEventListener("click", load);
+$("aggregate").addEventListener("click", () => {
+  aggregate = !aggregate;
+  aggTargetId = null;
+  $("aggregate").classList.toggle("on", aggregate);
+  setStatus("aggregate " + (aggregate ? "on - rapid copies stack into one clip" : "off"));
+});
+
+// Save this panel's geometry so AHK can restore it next launch.
+addEventListener("beforeunload", () => {
+  navigator.sendBeacon?.("/window/position", new Blob([JSON.stringify({
+    title: "AI-HUB Clipboard", x: screenX, y: screenY, w: outerWidth, h: outerHeight
+  })], {type: "application/json"}));
+});
+
+load();
+setInterval(load, POLL_MS);
+</script>
+</body>
+</html>
